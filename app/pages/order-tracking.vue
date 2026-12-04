@@ -205,7 +205,7 @@ onUnmounted(() => {
   margin: 0 auto;
   border: 3px solid #fff;
   box-shadow: 0 0 0 2px #cbd5e1;
-  transition: all 0.3s ease;
+  transition: 0.3s ease; transition-property: background-color, border-color, box-shadow, color, opacity, transform;
 }
 .step-point.active .point-circle {
   background: #3b82f6;

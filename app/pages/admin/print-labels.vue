@@ -2,8 +2,15 @@
 definePageMeta({
   layout: "admin",
   middleware: "permission",
-  permission: "products.view",
+  permission: ["products.view", "labels.print_weighted"],
 });
+
+const route = useRoute();
+const authStore = useAuthStore();
+// Очередь пакетной печати — по products.view, блок «Весовой товар» — по своему
+// праву: сотруднику с одним из них вторая часть страницы не показывается
+const canUseQueue = computed(() => authStore.hasPermission("products.view"));
+const canPrintWeighted = computed(() => authStore.hasPermission("labels.print_weighted"));
 
 const { queue, clearQueue, reloadQueue } = usePrintQueue();
 const { printers, activePrinter, fetchPrinters, printLabelBatch } = usePrinter();
@@ -12,10 +19,20 @@ const { resolveDefaultTemplateId, setDefaultTemplateId, setPrinterTemplateId, ge
   useLabelTemplateDefaults();
 const uiStore = useUiStore();
 
+// Что печатаем — ценники или этикетки со штрихкодом. Тип шаблона закреплён
+// в редакторе этикеток (поле kind), поэтому в списке только шаблоны этого
+// типа, а printLabelBatch дополнительно отказывает при несовпадении типа.
+const printKind = ref("barcode");
+if (import.meta.client) {
+  printKind.value = localStorage.getItem("label_print_kind") === "price_tag" ? "price_tag" : "barcode";
+}
+watch(printKind, (val) => {
+  if (import.meta.client) localStorage.setItem("label_print_kind", val);
+});
+
 // Список шаблонов приходит из редактора этикеток (вкладка "Редактор этикеток"
-// в настройках) — каждый шаблон сам решает свою раскладку при печати через
-// роль ("Ценник" — плотно на A4, "Штрихкод-этикетка" — по одному на лист).
-const availableTemplates = computed(() => {
+// в настройках): ценники печатаются плотной сеткой, этикетки — по одной на лист.
+const allTemplates = computed(() => {
   try {
     const parsed = JSON.parse(settings.value?.label_templates_all || "[]");
     return Array.isArray(parsed) ? parsed : [];
@@ -23,24 +40,23 @@ const availableTemplates = computed(() => {
     return [];
   }
 });
-const roleLabel = (role) =>
-  role === "price_tag" ? "Ценник" : role === "barcode" ? "Штрихкод-этикетка" : "без роли";
+const availableTemplates = computed(() =>
+  allTemplates.value.filter((t) => getLabelTemplateKind(t) === printKind.value),
+);
 
-// Шаблон, помеченный активным для роли "штрихкод" в редакторе этикеток
-// (settings.label_active_template_barcode) — именно его печатает
-// одиночная кнопка "Штрих-код" на /admin/products. Очередь сюда чаще всего
-// приходит с товарами для печати штрихкодов, поэтому по умолчанию
-// подставляем тот же шаблон, а не первый попавшийся в общем списке.
+// Основной шаблон выбранного типа (settings.label_active_template_*) — его
+// же печатают одиночные кнопки "Штрих-код"/"Ценник" без выбора шаблона.
 const defaultTemplateId = computed(() => {
+  const key = printKind.value === "price_tag" ? "label_active_template_price_tag" : "label_active_template_barcode";
   try {
-    const active = JSON.parse(settings.value?.label_active_template_barcode || "null");
+    const active = JSON.parse(settings.value?.[key] || "null");
     if (active?.id && availableTemplates.value.some((t) => t.id === active.id)) {
       return active.id;
     }
   } catch (e) {
     /* битый JSON — падаем на подбор ниже */
   }
-  return availableTemplates.value.find((t) => t.role === "barcode")?.id || availableTemplates.value[0]?.id || "";
+  return availableTemplates.value.find((t) => t.role === printKind.value)?.id || availableTemplates.value[0]?.id || "";
 });
 const selectedTemplateId = ref("");
 const selectedPrinter = ref("");
@@ -48,7 +64,10 @@ const selectedPrinter = ref("");
 // общий дефолт по терминалу (настраиваются в Настройки → Принтеры) →
 // старая ролевая эвристика выше (defaultTemplateId) как последний fallback.
 const applyDefaultTemplate = async () => {
-  if (!availableTemplates.value.length) return;
+  if (!availableTemplates.value.length) {
+    selectedTemplateId.value = "";
+    return;
+  }
   const resolved = await resolveDefaultTemplateId(selectedPrinter.value, availableTemplates.value);
   selectedTemplateId.value = resolved || defaultTemplateId.value;
 };
@@ -65,6 +84,7 @@ watch(
 // кассы могут стоять с разной шириной ленты), даже если до этого на экране
 // был выбран другой формат вручную.
 watch(selectedPrinter, applyDefaultTemplate);
+watch(printKind, applyDefaultTemplate);
 const selectedTemplate = computed(
   () => availableTemplates.value.find((t) => t.id === selectedTemplateId.value) || null,
 );
@@ -182,6 +202,7 @@ onMounted(async () => {
   // Всегда свежие настройки: шаблоны этикеток и очередь могли поменять
   // в редакторе или с другой кассы, пока страница была закрыта
   await fetchPublicSettings({ fresh: true });
+  if (!canUseQueue.value) return;
   await reloadQueue();
   await refreshQueueProducts();
 });
@@ -189,7 +210,12 @@ onMounted(async () => {
 const print = async () => {
   if (queue.value.length === 0) return;
   if (!selectedTemplate.value) {
-    uiStore.addToast("Выберите шаблон этикетки — создайте его в редакторе этикеток", "warning");
+    uiStore.addToast(
+      printKind.value === "price_tag"
+        ? "Нет шаблона ценника — создайте его в редакторе этикеток (тип «Ценник»)"
+        : "Нет шаблона этикетки — создайте его в редакторе этикеток (тип «Этикетка со штрихкодом»)",
+      "warning",
+    );
     return;
   }
   if (selectedPrinter.value) {
@@ -219,12 +245,16 @@ const print = async () => {
         qty: Math.max(1, Number(item.qty) || 1),
       })),
       {
+        type: printKind.value,
         template: selectedTemplate.value,
         printerName: selectedPrinter.value,
         paperMode: paperMode.value,
       },
     );
-    uiStore.addToast(`Отправлено на печать: ${totalLabels.value} этикеток`, "success");
+    uiStore.addToast(
+      `Отправлено на печать: ${totalLabels.value} ${printKind.value === "price_tag" ? "ценников" : "этикеток"}`,
+      "success",
+    );
   } finally {
     isPrinting.value = false;
   }
@@ -236,13 +266,13 @@ const print = async () => {
     <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3 mb-md-4">
       <div class="me-auto">
         <h1 class="h3 fw-bold mb-1">Печать этикеток</h1>
-        <p class="text-muted small mb-0">
+        <p v-if="canUseQueue" class="text-muted small mb-0">
           Товаров в очереди: {{ queue.length }} · этикеток всего:
           {{ totalLabels }}
           <span v-if="isRefreshing" class="spinner-border spinner-border-sm ms-1 align-middle" role="status"></span>
         </p>
       </div>
-      <div class="d-flex gap-2">
+      <div v-if="canUseQueue" class="d-flex gap-2">
         <button
           class="btn btn-primary rounded-pill px-3 px-md-4 text-nowrap"
           @click="showProductPicker = true"
@@ -259,6 +289,13 @@ const print = async () => {
       </div>
     </div>
 
+    <AdminWeightedLabelCard
+      v-if="canPrintWeighted"
+      :initial-product-id="route.query.product"
+      class="mb-3 mb-md-4"
+    />
+
+    <template v-if="canUseQueue">
     <div v-if="queue.length === 0" class="card border-0 shadow-sm rounded-4 p-5 text-center text-muted">
       <i class="bi bi-tags fs-1 mb-3 opacity-50"></i>
       <div class="fw-bold mb-1">Очередь печати пуста</div>
@@ -277,7 +314,7 @@ const print = async () => {
                названием, колонки скрыты. -->
           <table class="table mb-0 align-middle queue-table">
             <thead class="bg-light">
-              <tr style="font-size: 0.7rem; color: #64748b; text-transform: uppercase;">
+              <tr style="font-size: 0.75rem; color: #64748b; text-transform: uppercase;">
                 <th class="ps-3 ps-md-4">Название</th>
                 <th class="d-none d-md-table-cell" width="140">Артикул</th>
                 <th class="d-none d-md-table-cell text-end" width="120">Цена</th>
@@ -289,7 +326,7 @@ const print = async () => {
               <tr v-for="(item, index) in queue" :key="item.id + '-' + index">
                 <td class="ps-3 ps-md-4">
                   <div class="fw-semibold small queue-name">{{ item.name }}</div>
-                  <div class="d-md-none text-muted" style="font-size: 0.72rem;">
+                  <div class="d-md-none text-muted" style="font-size: 0.75rem;">
                     <span class="font-monospace">{{ item.sku || "—" }}</span>
                     · <span class="fw-bold text-dark">{{ formatLabelPrice(item) }}</span>
                   </div>
@@ -322,7 +359,38 @@ const print = async () => {
 
       <div class="col-lg-4">
         <div class="card border-0 shadow-sm rounded-4 p-3 p-md-4">
-          <h6 class="fw-bold mb-3 border-bottom pb-2">Параметры печати</h6>
+          <div class="d-flex justify-content-between align-items-center gap-2 mb-3 border-bottom pb-2">
+            <h6 class="fw-bold mb-0">Параметры печати</h6>
+            <NuxtLink
+              to="/admin/settings?tab=label-editor"
+              class="btn btn-sm btn-outline-secondary text-nowrap"
+              title="Создать или изменить шаблоны этикеток и ценников"
+            >
+              <i class="bi bi-easel3 me-1"></i>Редактор этикеток
+            </NuxtLink>
+          </div>
+
+          <div class="mb-3">
+            <label class="form-label small fw-bold">Что печатаем</label>
+            <div class="btn-group w-100" role="group">
+              <button
+                type="button"
+                class="btn btn-sm"
+                :class="printKind === 'barcode' ? 'btn-primary' : 'btn-outline-primary'"
+                @click="printKind = 'barcode'"
+              >
+                <i class="bi bi-upc me-1"></i>Этикетки
+              </button>
+              <button
+                type="button"
+                class="btn btn-sm"
+                :class="printKind === 'price_tag' ? 'btn-primary' : 'btn-outline-primary'"
+                @click="printKind = 'price_tag'"
+              >
+                <i class="bi bi-tag me-1"></i>Ценники
+              </button>
+            </div>
+          </div>
 
           <div class="mb-3">
             <label class="form-label small fw-bold d-flex flex-wrap justify-content-between align-items-center gap-1">
@@ -344,15 +412,15 @@ const print = async () => {
               :disabled="availableTemplates.length === 0"
             >
               <option v-if="availableTemplates.length === 0" value="">
-                Нет шаблонов — создайте в редакторе этикеток
+                {{ printKind === "price_tag" ? "Нет шаблонов ценников" : "Нет шаблонов этикеток" }} — создайте в редакторе этикеток
               </option>
               <option v-for="t in availableTemplates" :key="t.id" :value="t.id">
-                {{ t.name }} · {{ roleLabel(t.role) }} · {{ t.width }}×{{ t.height }} мм
+                {{ t.role === printKind ? "★ " : "" }}{{ t.name }} · {{ t.width }}×{{ t.height }} мм
               </option>
             </select>
             <small v-if="selectedTemplate" class="text-muted d-block mt-1">
               {{
-                selectedTemplate.role === "price_tag"
+                printKind === "price_tag"
                   ? "Печатается плотной сеткой — впритык по всей ширине выбранной бумаги."
                   : "Каждая этикетка — на отдельном листе размером " +
                     selectedTemplate.width + "×" + selectedTemplate.height + " мм."
@@ -360,7 +428,7 @@ const print = async () => {
             </small>
           </div>
 
-          <div v-if="selectedTemplate && selectedTemplate.role === 'price_tag'" class="mb-3">
+          <div v-if="selectedTemplate && printKind === 'price_tag'" class="mb-3">
             <label class="form-label small fw-bold">Бумага</label>
             <select v-model="paperMode" class="form-select rounded-3">
               <option value="a4">А4 (несколько столбцов, листами)</option>
@@ -398,7 +466,10 @@ const print = async () => {
       </div>
     </div>
 
+    </template>
+
     <AdminProductPickerModal
+      v-if="canUseQueue"
       :show="showProductPicker"
       :items="pickerItems"
       :multi-select="true"

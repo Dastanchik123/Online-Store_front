@@ -157,7 +157,7 @@ const save = async () => {
               style="height: 150px"
             >
               <img :src="imagePreview" class="w-100 h-100 object-fit-cover" />
-              <button
+              <button aria-label="Убрать изображение"
                 @click="
                   imagePreview = null;
                   form.image = null;

@@ -1,3 +1,4 @@
+import { posShiftHeader } from "./usePosShift";
 // ─── SWR-кэш GET-ответов (stale-while-revalidate) ───────────────────
 // Повторное открытие страницы рисуется мгновенно из кэша, свежие данные
 // подтягиваются фоном. Любая мутация (POST/PUT/DELETE) сбрасывает кэш ресурса.
@@ -188,6 +189,17 @@ export const useApi = () => {
         headers.Authorization = `Bearer ${token}`;
       }
 
+      // Открытая смена кассы — только со страниц кассы: продажа и наличные
+      // операции оттуда идут через денежный ящик этой смены (usePosShift)
+      if (
+        import.meta.client &&
+        posShiftHeader.id &&
+        window.location.pathname.startsWith("/cashier") &&
+        !headers["X-Pos-Shift"]
+      ) {
+        headers["X-Pos-Shift"] = String(posShiftHeader.id);
+      }
+
       return await $fetch(`${baseURL}${endpoint}`, {
         ...options,
         headers,
@@ -293,6 +305,11 @@ export const useApi = () => {
       }
 
       const blob = await response.blob();
+      if (isNativeFileSaveSupported()) {
+        const { saved } = await saveFileNatively(blob, fileName);
+        if (saved) useUiStore().addToast("Файл сохранён в «Загрузки»", "success");
+        return;
+      }
       const url = window.URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = url;

@@ -165,6 +165,7 @@ onMounted(() => {
               </h5>
               <button
                 class="btn btn-sm btn-outline-danger"
+                style="min-height: 44px"
                 @click="handleClearCart"
               >
                 <i class="bi bi-trash"></i> Очистить корзину
@@ -303,7 +304,7 @@ onMounted(() => {
 
 .checkout-btn {
   border-radius: 12px;
-  transition: all 0.3s ease;
+  transition: 0.3s ease; transition-property: background-color, border-color, box-shadow, color, opacity, transform;
 }
 
 .checkout-btn:hover:not(:disabled) {
@@ -334,7 +335,7 @@ onMounted(() => {
   }
 
   .items-card .card-header h5 {
-    font-size: 0.95rem;
+    font-size: 1rem;
     font-weight: 500;
     color: #64748b;
   }

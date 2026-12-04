@@ -61,10 +61,10 @@ const toggleLang = () => {
     <div class="d-flex justify-content-between align-items-center mb-2 px-1">
       <span class="x-small fw-bold text-muted text-uppercase">Экранная клавиатура</span>
       <div class="d-flex align-items-center gap-2">
-        <button class="btn btn-close-kbd" @click="emit('backspace')">
+        <button aria-label="Стереть" class="btn btn-close-kbd" @click="emit('backspace')">
           <i class="bi bi-backspace"></i>
         </button>
-        <button v-if="showClose" class="btn btn-close-kbd" @click="emit('close')">
+        <button aria-label="Закрыть" v-if="showClose" class="btn btn-close-kbd" @click="emit('close')">
           <i class="bi bi-x-lg"></i>
         </button>
       </div>
@@ -162,7 +162,7 @@ const toggleLang = () => {
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 1.1rem;
+  font-size: 1.125rem;
   color: #1e293b;
 }
 

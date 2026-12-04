@@ -111,6 +111,30 @@ const banners = computed(() => homeData.value?.banners || []);
 const recentPosts = computed(() => homeData.value?.recentPosts || []);
 const categories = computed(() => productsStore.categories);
 
+// Категории по умолчанию свёрнуты, чтобы до товаров не приходилось долго
+// листать. Сколько видно на каком экране — задано в CSS (.is-collapsed):
+// так работает и в prerendered HTML, где ширина экрана неизвестна.
+const showAllCategories = ref(false);
+const categoriesSection = ref(null);
+
+// При SSR картинка часто успевает загрузиться до гидратации — @load тогда
+// уже не придёт, и карточка так и осталась бы пустой (img-loading)
+onMounted(() => {
+  categoriesSection.value?.querySelectorAll("img.img-loading").forEach((img) => {
+    if (!img.complete) return;
+    img.classList.add("is-loaded");
+    if (img.naturalWidth === 0) img.classList.add("is-broken");
+  });
+});
+
+const toggleCategories = async () => {
+  showAllCategories.value = !showAllCategories.value;
+  if (showAllCategories.value) return;
+  // После сворачивания возвращаем к началу блока, иначе окажемся среди товаров
+  await nextTick();
+  categoriesSection.value?.scrollIntoView({ block: "nearest" });
+};
+
 
 const formatPrice = (price) => {
   if (!price) return "0.00";
@@ -125,17 +149,11 @@ const getCategoryImage = (category) => {
   if (category && category.image) {
     return getImageUrl(category.image);
   }
-  const name = category ? category.name : "Категория";
+  // Заглушка — просто тёмный фон: название уже выводится поверх карточки
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="400" viewBox="0 0 400 400">
     <rect width="100%" height="100%" fill="#1e293b"/>
-    <text x="50%" y="50%" dominant-baseline="middle" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="28" font-weight="bold" fill="#38bdf8">${name}</text>
   </svg>`;
-  try {
-    const base64 = btoa(unescape(encodeURIComponent(svg)));
-    return `data:image/svg+xml;base64,${base64}`;
-  } catch (e) {
-    return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
-  }
+  return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
 };
 
 const onImgLoad = (e) => e.target.classList.add("is-loaded");
@@ -340,7 +358,7 @@ useHead({
     </section>
 
 
-    <section class="categories-section py-3 py-md-5 mb-3 mb-md-5">
+    <section ref="categoriesSection" class="categories-section py-3 py-md-5 mb-3 mb-md-5">
       <div class="container px-3">
         <div class="d-flex justify-content-between align-items-end mb-3 mb-md-5">
           <div>
@@ -357,10 +375,14 @@ useHead({
           </NuxtLink>
         </div>
 
-        <div class="row g-2 g-md-4">
+        <div
+          id="home-categories"
+          class="row g-2 g-md-4 categories-grid"
+          :class="{ 'is-collapsed': !showAllCategories }"
+        >
           <div
             v-for="(category, index) in categories"
-            :key="index"
+            :key="category.id"
             class="col-6 col-md-4 col-lg-3"
           >
             <NuxtLink
@@ -391,10 +413,33 @@ useHead({
             </NuxtLink>
           </div>
         </div>
+
+        <!-- Кнопка нужна, только если на этом экране что-то скрыто:
+             на планшете помещается 6, на телефоне и десктопе — 4 -->
+        <div
+          v-if="categories.length > 4"
+          class="text-center mt-3 mt-md-4"
+          :class="{ 'd-md-none d-lg-block': categories.length <= 6 }"
+        >
+          <button
+            type="button"
+            class="btn-show-more"
+            aria-controls="home-categories"
+            :aria-expanded="showAllCategories"
+            @click="toggleCategories"
+          >
+            <template v-if="showAllCategories">
+              <i class="bi bi-chevron-up me-2"></i>Свернуть
+            </template>
+            <template v-else>
+              <i class="bi bi-chevron-down me-2"></i>Все категории ({{ categories.length }})
+            </template>
+          </button>
+        </div>
       </div>
     </section>
 
-    
+
     <section class="products-section py-3 py-md-5 mb-3 mb-md-5 bg-light">
       <div class="container px-3">
         <div class="d-flex justify-content-between align-items-center mb-3 mb-md-5">
@@ -608,10 +653,10 @@ useHead({
   border: none;
   background: transparent;
   outline: none;
-  font-size: 0.95rem;
+  font-size: 1rem;
   color: #0f172a;
 }
-.search-input::placeholder { color: #94a3b8; }
+.search-input::placeholder { color: #64748b; }
 .search-btn {
   background: #38bdf8;
   color: #fff;
@@ -619,7 +664,7 @@ useHead({
   border-radius: 40px;
   padding: 7px 20px;
   font-weight: 700;
-  font-size: 0.85rem;
+  font-size: 0.875rem;
   cursor: pointer;
   transition: background 0.2s;
   display: flex;
@@ -639,10 +684,10 @@ useHead({
   color: #0f172a;
   border: 2px solid #e2e8f0;
   border-radius: 50px;
-  font-size: 0.95rem;
+  font-size: 1rem;
   font-weight: 700;
   cursor: pointer;
-  transition: all 0.25s ease;
+  transition: 0.25s ease; transition-property: background-color, border-color, box-shadow, color, opacity, transform;
   box-shadow: 0 2px 8px rgba(0,0,0,0.06);
 }
 .btn-show-more:hover:not(:disabled) {
@@ -670,13 +715,13 @@ useHead({
   line-height: 1.2;
 }
 .hero-banner-text {
-  font-size: 0.9rem;
+  font-size: 0.875rem;
   line-height: 1.5;
 }
 
 @media (min-width: 768px) {
   .hero-banner-title { font-size: 2.5rem; }
-  .hero-banner-text { font-size: 1.15rem; }
+  .hero-banner-text { font-size: 1.125rem; }
 }
 @media (min-width: 1200px) {
   .hero-banner-title { font-size: 3rem; }
@@ -696,7 +741,7 @@ useHead({
 }
 
 .section-title-text {
-  font-size: 1.4rem;
+  font-size: 1.5rem;
   font-weight: 800;
   color: #0f172a;
   letter-spacing: -0.5px;
@@ -707,12 +752,29 @@ useHead({
   .section-title-text { font-size: 2.25rem; }
 }
 
+/* Отступ под фиксированную шапку — для прокрутки после «Свернуть» */
+.categories-section {
+  scroll-margin-top: 64px;
+}
+
+/* Свёрнутый блок категорий: телефон — 4 (2 ряда), планшет — 6 (2 ряда),
+   десктоп — 4 (1 ряд) */
+@media (max-width: 767.98px) {
+  .categories-grid.is-collapsed > :nth-child(n + 5) { display: none; }
+}
+@media (min-width: 768px) and (max-width: 991.98px) {
+  .categories-grid.is-collapsed > :nth-child(n + 7) { display: none; }
+}
+@media (min-width: 992px) {
+  .categories-grid.is-collapsed > :nth-child(n + 5) { display: none; }
+}
+
 .category-card-premium {
   display: block;
   border-radius: 16px;
   overflow: hidden;
   position: relative;
-  transition: all 0.4s cubic-bezier(0.165, 0.84, 0.44, 1);
+  transition: 0.4s cubic-bezier(0.165, 0.84, 0.44, 1); transition-property: background-color, border-color, box-shadow, color, opacity, transform;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
 }
 
@@ -726,7 +788,7 @@ useHead({
     height: 140px;
   }
   .category-name {
-    font-size: 0.95rem !important;
+    font-size: 1rem !important;
   }
 }
 
@@ -778,7 +840,7 @@ useHead({
 }
 
 .blog-card {
-  transition: all 0.3s ease;
+  transition: 0.3s ease; transition-property: background-color, border-color, box-shadow, color, opacity, transform;
 }
 
 .blog-card:hover {
@@ -787,7 +849,7 @@ useHead({
 }
 
 .product-card {
-  transition: all 0.3s ease;
+  transition: 0.3s ease; transition-property: background-color, border-color, box-shadow, color, opacity, transform;
   border-radius: 12px;
   overflow: hidden;
 }

@@ -17,7 +17,7 @@ const { data: receipt, pending, error } = await useAsyncData(
 const money = (value) =>
   Number(value || 0).toLocaleString("ru-RU", { minimumFractionDigits: 0, maximumFractionDigits: 2 });
 
-const qty = (value) => Number(value || 0).toLocaleString("ru-RU", { maximumFractionDigits: 3 });
+const qty = (value) => Number(value || 0).toLocaleString("ru-RU", { maximumFractionDigits: 2 });
 
 const formatDate = (value) =>
   value

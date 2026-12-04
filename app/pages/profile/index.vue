@@ -1,4 +1,6 @@
 <script setup>
+import DebtQrModal from "~/components/profile/DebtQrModal.vue";
+
 const { getUser, logout } = useAuth();
 const authStore = useAuthStore();
 const ui = useUiStore();
@@ -33,6 +35,7 @@ const getPaymentMethodRu = (method) => {
     bank_transfer: "Банковский перевод",
     mbank: "MBank",
     debt: "В долг",
+    qr: "QR-код",
     cod: "При получении",
   };
   return methods[method] || method;
@@ -138,6 +141,31 @@ const handleLogout = async () => {
   await logout();
 };
 
+// ───── Погашение долга по QR ─────
+const totalDebt = computed(() =>
+  debts.value.reduce((sum, d) => sum + Number(d.remaining_amount || 0), 0),
+);
+const payingDebt = ref(null);
+
+const onDebtPaid = (payment) => {
+  payingDebt.value = null;
+  const left = Number(payment.debt?.remaining_amount || 0);
+  ui.addToast(
+    left > 0
+      ? `Оплата получена: ${formatPrice(payment.amount)}. Остаток долга: ${formatPrice(left)}`
+      : `Оплата получена: ${formatPrice(payment.amount)}. Долг погашен`,
+    "success",
+    6000,
+  );
+  fetchDebts();
+};
+
+// Окно закрыто без подтверждения — остаток всё равно перечитываем
+const closeDebtPayment = () => {
+  payingDebt.value = null;
+  fetchDebts();
+};
+
 onMounted(() => {
   loadUser();
   fetchDebts();
@@ -172,9 +200,10 @@ onMounted(() => {
                   />
                   <button
                     class="btn btn-sm btn-primary position-absolute bottom-0 end-0 rounded-circle d-flex align-items-center justify-content-center border border-2 border-white shadow-sm"
-                    style="width: 32px; height: 32px"
+                    style="width: 44px; height: 44px"
                     @click="fileInput.click()"
                     title="Изменить фото"
+                    aria-label="Изменить фото"
                   >
                     <i class="bi bi-pencil-fill" style="font-size: 0.75rem"></i>
                   </button>
@@ -186,10 +215,10 @@ onMounted(() => {
                     @change="handleAvatarUpload"
                   />
                 </div>
-                <div>
-                  <h4 class="mb-1 fw-bold">{{ user?.name }}</h4>
+                <div style="min-width: 0">
+                  <h4 class="mb-1 fw-bold text-break">{{ user?.name }}</h4>
                   <!-- Покупатели входят по номеру — email у них может не быть -->
-                  <p class="text-muted mb-0">
+                  <p class="text-muted mb-0 text-break">
                     {{ user?.phone || user?.email }}
                   </p>
                 </div>
@@ -217,12 +246,18 @@ onMounted(() => {
             <div
               class="card-header bg-danger text-white d-flex justify-content-between align-items-center"
             >
-              <h5 class="mb-0">История долгов и оплат</h5>
+              <h5 class="mb-0">Долги и оплаты</h5>
               <span class="badge bg-white text-danger rounded-pill">
-                {{ debts.length }} активных
+                Активных: {{ debts.length }}
               </span>
             </div>
             <div class="card-body p-0">
+              <div
+                class="d-flex flex-wrap justify-content-between align-items-center gap-2 px-4 py-3 border-bottom"
+              >
+                <span class="text-muted">Ваш долг</span>
+                <span class="fs-4 fw-bold text-danger">{{ formatPrice(totalDebt) }}</span>
+              </div>
               <div v-if="loadingDebts" class="p-5 text-center">
                 <div
                   class="spinner-border text-danger spinner-border-sm"
@@ -241,7 +276,9 @@ onMounted(() => {
                     class="d-flex justify-content-between align-items-start mb-3"
                   >
                     <div>
-                      <h6 class="fw-bold mb-1">Заказ №{{ debt.order_id }}</h6>
+                      <h6 class="fw-bold mb-1 text-break">
+                        {{ debt.order_id ? `Заказ №${debt.order?.order_number || debt.order_id}` : "Долг" }}
+                      </h6>
                       <div class="small text-muted">
                         От
                         {{
@@ -272,7 +309,7 @@ onMounted(() => {
                       <div class="p-2 bg-light rounded text-center">
                         <div
                           class="x-small text-muted text-uppercase fw-bold"
-                          style="font-size: 0.65rem"
+                          style="font-size: 0.75rem"
                         >
                           Всего
                         </div>
@@ -285,7 +322,7 @@ onMounted(() => {
                       <div class="p-2 bg-light rounded text-center">
                         <div
                           class="x-small text-muted text-uppercase fw-bold"
-                          style="font-size: 0.65rem"
+                          style="font-size: 0.75rem"
                         >
                           Оплачено
                         </div>
@@ -303,7 +340,7 @@ onMounted(() => {
                       >
                         <div
                           class="x-small text-muted text-uppercase fw-bold"
-                          style="font-size: 0.65rem"
+                          style="font-size: 0.75rem"
                         >
                           Остаток
                         </div>
@@ -319,9 +356,24 @@ onMounted(() => {
                     </div>
                   </div>
 
+                  <template v-if="Number(debt.remaining_amount) > 0">
+                    <button
+                      v-if="debt.order_id"
+                      type="button"
+                      class="btn btn-primary w-100"
+                      @click="payingDebt = debt"
+                    >
+                      <i class="bi bi-qr-code me-1"></i> Погасить по QR
+                    </button>
+                    <div v-else class="small text-muted">
+                      Этот долг можно погасить только в магазине.
+                    </div>
+                  </template>
+
                   <div v-if="debt.payments?.length" class="mt-3">
                     <button
                       class="btn btn-sm btn-link text-decoration-none p-0 w-100 text-start d-flex justify-content-between align-items-center"
+                      style="min-height: 44px"
                       type="button"
                       data-bs-toggle="collapse"
                       :data-bs-target="'#payments-' + debt.id"
@@ -335,7 +387,7 @@ onMounted(() => {
                       <div class="table-responsive">
                         <table
                           class="table table-sm table-borderless mb-0"
-                          style="font-size: 0.85rem"
+                          style="font-size: 0.875rem"
                         >
                           <tbody class="text-muted">
                             <tr
@@ -379,10 +431,20 @@ onMounted(() => {
                   <i class="bi bi-box-arrow-right"></i> Выйти
                 </button>
               </div>
+              <NuxtLink to="/privacy" class="d-block small mt-2 py-3 text-center">Политика конфиденциальности</NuxtLink>
             </div>
           </div>
+
         </div>
       </div>
     </div>
+
+    <DebtQrModal
+      v-if="payingDebt"
+      :key="payingDebt.id"
+      :debt="payingDebt"
+      @paid="onDebtPaid"
+      @close="closeDebtPayment"
+    />
   </div>
 </template>

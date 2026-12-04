@@ -1,10 +1,13 @@
 <script setup>
 import { ref, onMounted, computed, watch } from "vue";
-const { getAdjustments, createAdjustment, updateAdjustment, deleteAdjustment } =
-  useAccounting();
+const {
+  getInventoryCount,
+  saveInventoryCountItem,
+  applyInventoryCount,
+  getStockDocuments,
+} = useAccounting();
 const { getProducts } = useProducts();
 const uiStore = useUiStore();
-const authStore = useAuthStore();
 
 definePageMeta({
   layout: "admin",
@@ -12,90 +15,141 @@ definePageMeta({
   permission: "inventory.manage",
 });
 
-const loading = ref(false);
-const adjustments = ref([]);
 const products = ref([]);
 const searchProductQuery = ref("");
 const selectedProduct = ref(null);
-const newQuantity = ref(0);
-const reason = ref("");
-const editingAdjustmentId = ref(null);
+// Фактический остаток выбранного товара; null — товар ещё не посчитан
+const newQuantity = ref(null);
 const isSearching = ref(false);
 
-const today = new Date().toLocaleDateString("en-CA");
-const historyFilters = ref({
-  product_id: "",
-  user_id: "",
-  reason: "",
-  date_from: today,
-  date_to: today,
-  search: "",
-  page: 1,
-  per_page: 15,
-});
+// Черновик инвентаризации
+const count = ref({ id: null, items: [] });
+const countSaving = ref(false);
+const applyNotes = ref("");
+const applying = ref(false);
+const saveTimers = {};
+const documents = ref([]);
 
-const historyData = ref({
-  data: [],
-  current_page: 1,
-  last_page: 1,
-  total: 0,
-});
-
-let debounceTimer = null;
-watch(
-  () => historyFilters.value.search,
-  () => {
-    if (debounceTimer) clearTimeout(debounceTimer);
-    debounceTimer = setTimeout(() => {
-      historyFilters.value.page = 1;
-      loadData();
-    }, 500);
-  }
+const countItems = computed(() =>
+  [...count.value.items].sort((a, b) =>
+    (a.product?.name || "").localeCompare(b.product?.name || "", "ru")
+  )
 );
+const countedIds = computed(() => new Set(count.value.items.map((i) => i.product_id)));
 
-const loadData = async () => {
-  loading.value = true;
+// Разница с округлением до 2 знаков: без него JS даёт 28.299999999999997
+const round2 = (n) => Math.round(Number(n) * 100) / 100;
+const diffOf = (item) => round2(Number(item.counted_quantity) - Number(item.product?.stock_quantity || 0));
+
+const loadCount = async () => {
   try {
-    const params = {
-      ...historyFilters.value,
-      product_id: historyFilters.value.product_id || undefined,
-      user_id: historyFilters.value.user_id || undefined,
-      reason: historyFilters.value.reason || undefined,
-      date_from: historyFilters.value.date_from || undefined,
-      date_to: historyFilters.value.date_to || undefined,
-      search: historyFilters.value.search || undefined,
-    };
-
-    const [adjResponse, prodResponse] = await Promise.all([
-      getAdjustments(params),
-      getProducts({ per_page: 500 }),
-    ]);
-
-    if (adjResponse.data && Array.isArray(adjResponse.data)) {
-      historyData.value = adjResponse;
-      adjustments.value = adjResponse.data;
-    } else {
-      adjustments.value = adjResponse;
-      historyData.value = {
-        data: adjResponse,
-        current_page: 1,
-        last_page: 1,
-        total: adjResponse.length,
-      };
-    }
-
-    products.value = prodResponse.data || prodResponse;
-  } catch (error) {
-    console.error("Error loading data:", error);
-  } finally {
-    loading.value = false;
+    count.value = await getInventoryCount();
+  } catch (e) {
+    uiStore.error("Не удалось загрузить черновик инвентаризации");
   }
 };
 
-const changeHistoryPage = (page) => {
-  if (page < 1 || page > historyData.value.last_page) return;
-  historyFilters.value.page = page;
-  loadData();
+const loadDocuments = async () => {
+  try {
+    const res = await getStockDocuments({ per_page: 20 });
+    documents.value = res.data || res;
+  } catch (e) {
+    console.error("Stock documents error:", e);
+  }
+};
+
+// Автосохранение: каждое изменение факта уходит на сервер через 400 мс.
+// Несохранённые значения лежат в pendingCounts, чтобы «Применить» их не потерял
+const pendingCounts = {};
+
+const flushCounted = async () => {
+  const ids = Object.keys(pendingCounts);
+  for (const id of ids) {
+    clearTimeout(saveTimers[id]);
+    const value = pendingCounts[id];
+    delete pendingCounts[id];
+    countSaving.value = true;
+    try {
+      count.value = await saveInventoryCountItem(Number(id), value);
+    } finally {
+      countSaving.value = false;
+    }
+  }
+};
+
+const saveCounted = (productId, value) => {
+  pendingCounts[productId] = value;
+  clearTimeout(saveTimers[productId]);
+  saveTimers[productId] = setTimeout(async () => {
+    try {
+      await flushCounted();
+    } catch (e) {
+      uiStore.error(apiErrorMessage(e, "Не удалось сохранить количество"));
+      await loadCount();
+    }
+  }, 400);
+};
+
+watch(newQuantity, (value) => {
+  if (!selectedProduct.value || value === null || value === "") return;
+  const num = Number(value);
+  if (Number.isNaN(num) || num < 0) return;
+  const saved = count.value.items.find((i) => i.product_id === selectedProduct.value.id);
+  if (saved && Number(saved.counted_quantity) === num && !pendingCounts[selectedProduct.value.id]) return;
+  saveCounted(selectedProduct.value.id, num);
+});
+
+const removeFromCount = async (productId) => {
+  clearTimeout(saveTimers[productId]);
+  delete pendingCounts[productId];
+  try {
+    count.value = await saveInventoryCountItem(productId, null);
+    if (selectedProduct.value?.id === productId) newQuantity.value = null;
+  } catch (e) {
+    uiStore.error(apiErrorMessage(e, "Не удалось удалить позицию"));
+  }
+};
+
+const applyCount = async () => {
+  if (count.value.items.length === 0) {
+    uiStore.error("Сначала введите фактические остатки товаров");
+    return;
+  }
+  const confirmed = await uiStore.showConfirm(
+    "Применить инвентаризацию?",
+    `Остатки ${count.value.items.length} поз. будут заменены фактическими. Расхождения оформятся списанием и приходом. После применения изменить черновик нельзя.`
+  );
+  if (!confirmed) return;
+
+  applying.value = true;
+  try {
+    // Сначала сохранить все отложенные изменения, иначе применятся старые значения
+    await flushCounted();
+
+    const res = await applyInventoryCount(applyNotes.value);
+    uiStore.success(res.message || "Инвентаризация применена");
+    applyNotes.value = "";
+    selectedProduct.value = null;
+    newQuantity.value = null;
+    await Promise.all([loadCount(), loadDocuments(), loadProducts()]);
+  } catch (e) {
+    uiStore.error(apiErrorMessage(e, "Не удалось применить инвентаризацию"));
+    await loadCount();
+  } finally {
+    applying.value = false;
+  }
+};
+
+const docTypeLabel = (type) =>
+  type === "write_off" ? "Списание" : "Оприходование";
+
+const loadProducts = async () => {
+  try {
+    const prodResponse = await getProducts({ per_page: 500 });
+    products.value = prodResponse.data || prodResponse;
+  } catch (error) {
+    console.error("Error loading products:", error);
+  }
 };
 
 const filteredProducts = computed(() => {
@@ -132,7 +186,9 @@ watch(searchProductQuery, async (newQuery) => {
 
 const selectProduct = (p) => {
   selectedProduct.value = p;
-  newQuantity.value = Number(p.stock_quantity || 0);
+  // Если товар уже посчитан в черновике — показываем введённый факт, иначе пусто
+  const existing = count.value.items.find((i) => i.product_id === p.id);
+  newQuantity.value = existing ? Number(existing.counted_quantity) : null;
   searchProductQuery.value = "";
   isSearching.value = false;
 };
@@ -188,73 +244,10 @@ const closeSearch = () => {
   }, 200);
 };
 
-const handleSubmit = async () => {
-  if (!selectedProduct.value || !reason.value) {
-    uiStore.error("Выберите товар и укажите причину");
-    return;
-  }
-
-  try {
-    const payload = {
-      product_id: selectedProduct.value.id,
-      new_quantity: newQuantity.value,
-      reason: reason.value,
-    };
-
-    if (editingAdjustmentId.value) {
-      await updateAdjustment(editingAdjustmentId.value, payload);
-      uiStore.success("Корректировка обновлена!");
-    } else {
-      await createAdjustment(payload);
-      uiStore.success("Корректировка успешно сохранена!");
-    }
-    cancelEdit();
-    loadData();
-  } catch (error) {
-    uiStore.error(apiErrorMessage(error, "Неизвестная ошибка"));
-  }
-};
-
-const handleEdit = (adj) => {
-  editingAdjustmentId.value = adj.id;
-  selectedProduct.value = adj.product;
-  
-  
-  newQuantity.value = adj.new_quantity;
-  reason.value = adj.reason ?? "";
-
-  
-  window.scrollTo({ top: 0, behavior: "smooth" });
-};
-
-const cancelEdit = () => {
-  editingAdjustmentId.value = null;
+const clearSelection = () => {
   selectedProduct.value = null;
-  newQuantity.value = 0;
-  reason.value = "";
+  newQuantity.value = null;
 };
-
-const handleDelete = async (id) => {
-  const confirmed = await uiStore.showConfirm(
-    "Удаление корректировки",
-    "Вы уверены? Это удалит запись о движении, но не отменит изменение остатка автоматически."
-  );
-  if (!confirmed) return;
-
-  try {
-    await deleteAdjustment(id);
-    uiStore.success("Запись удалена");
-    loadData();
-  } catch (error) {
-    uiStore.error(apiErrorMessage(error, "Ошибка при удалении"));
-  }
-};
-
-// Разница корректировки: в разных версиях API поле называлось по-разному
-const adjDiff = (adj) =>
-  Number(adj.difference ?? adj.quantity_change ?? adj.change_amount ?? 0);
-const adjDiffShown = (adj) =>
-  adj.difference ?? adj.quantity_change ?? adj.change_amount ?? adj.quantity ?? 0;
 
 const formatAdjDate = (value) =>
   new Date(value).toLocaleString("ru-RU", {
@@ -265,43 +258,10 @@ const formatAdjDate = (value) =>
     minute: "2-digit",
   });
 
-const resetHistoryFilters = () => {
-  Object.assign(historyFilters.value, {
-    reason: "",
-    date_from: "",
-    date_to: "",
-    search: "",
-    page: 1,
-  });
-  loadData();
-};
-
-const getReasonTextInRu = (reason, reason_text) => {
-  const translations = {
-    damage: "📦 Брак / Повреждение",
-    theft: "🚫 Кража",
-    gift: "🎁 Подарок / Акция",
-    surplus: "✨ Излишки",
-    other: "⚙️ Прочее",
-  };
-
-  
-  if (translations[reason_text]) return translations[reason_text];
-  if (translations[reason]) return translations[reason];
-
-  
-  return reason_text || reason || "—";
-};
-
 onMounted(async () => {
   const route = useRoute();
-  if (route.query.product_id) {
-    historyFilters.value.product_id = route.query.product_id;
-  }
+  await Promise.all([loadProducts(), loadCount(), loadDocuments()]);
 
-  await loadData();
-
-  
   if (route.query.product_id) {
     const prod = products.value.find((p) => p.id == route.query.product_id);
     if (prod) {
@@ -331,31 +291,18 @@ onMounted(async () => {
     <div class="row g-3 g-md-4 animate-slide-up">
       
       <div class="col-lg-4">
-        <div
-          class="card border-0 shadow-sm rounded-4 h-100 adjustment-form-card"
-        >
-          <div
-            class="p-4 bg-light border-bottom d-flex justify-content-between align-items-center"
-          >
-            <h5 class="fw-bold mb-0">
-              {{
-                editingAdjustmentId ? "Правка записи" : "Новая корректировка"
-              }}
-            </h5>
-            <button
-              v-if="editingAdjustmentId"
-              class="btn btn-sm btn-link text-secondary"
-              @click="cancelEdit"
-            >
-              Отмена
-            </button>
+        <div class="card border-0 shadow-sm rounded-4 h-100 adjustment-form-card">
+          <div class="p-4 bg-light border-bottom d-flex justify-content-between align-items-center">
+            <h5 class="fw-bold mb-0">Черновик инвентаризации</h5>
+            <span class="small text-muted">
+              <span v-if="countSaving" class="spinner-border spinner-border-sm me-1"></span>
+              <span v-else>Сохраняется само</span>
+            </span>
           </div>
 
           <div class="p-4">
             <div class="mb-4 position-relative">
-              <label class="form-label small text-muted fw-bold"
-                >ВЫБОР ТОВАРА</label
-              >
+              <label class="form-label small text-muted fw-bold">ВЫБОР ТОВАРА</label>
               <div class="input-group search-pill overflow-hidden">
                 <span class="input-group-text border-0 ps-3"
                   ><span
@@ -374,13 +321,6 @@ onMounted(async () => {
                   @keydown.enter.prevent="handleSearchEnter"
                 />
               </div>
-              <div
-                v-if="editingAdjustmentId"
-                class="small text-muted mt-1 px-2"
-              >
-                <i class="bi bi-info-circle me-1"></i> Товар нельзя изменить
-                после фиксации
-              </div>
 
               <div
                 v-if="isSearching && filteredProducts.length > 0"
@@ -393,15 +333,11 @@ onMounted(async () => {
                   @click="selectProduct(p)"
                 >
                   <div class="fw-bold text-dark small">{{ p.name }}</div>
-                  <div
-                    class="d-flex justify-content-between align-items-center mt-1"
-                  >
-                    <span class="text-muted" style="font-size: 0.7rem"
-                      >SKU: {{ p.sku || "N/A" }}</span
-                    >
-                    <span class="badge bg-light text-primary rounded-pill"
-                      >Остаток: {{ formatQty(p.stock_quantity) }}</span
-                    >
+                  <div class="d-flex justify-content-between align-items-center mt-1">
+                    <span class="text-muted" style="font-size: 0.75rem">SKU: {{ p.sku || "N/A" }}</span>
+                    <span class="badge bg-light text-primary rounded-pill">
+                      В системе: {{ formatQty(p.stock_quantity) }}
+                    </span>
                   </div>
                 </div>
               </div>
@@ -418,26 +354,14 @@ onMounted(async () => {
                 </div>
               </div>
 
-              <div class="mb-4">
+              <div class="mb-3">
                 <div class="d-flex justify-content-between mb-2">
-                  <span class="text-muted small">Доступно сейчас:</span>
-                  <span class="fw-bold text-primary"
-                    >{{ formatQty(selectedProduct.stock_quantity) }} шт.</span
-                  >
+                  <span class="text-muted small">В системе сейчас:</span>
+                  <span class="fw-bold text-primary">{{ formatQty(selectedProduct.stock_quantity) }} шт.</span>
                 </div>
-                <label class="form-label small text-muted fw-bold"
-                  >ФАКТИЧЕСКИЙ ОСТАТОК</label
-                >
-                <div
-                  class="quantity-input-wrapper d-flex align-items-center bg-light rounded-pill p-1"
-                  :class="{ 'opacity-50': !!editingAdjustmentId }"
-                >
-                  <button
-                    type="button"
-                    class="btn btn-qty"
-                    @click="newQuantity > 0 ? newQuantity-- : null"
-                    :disabled="!!editingAdjustmentId"
-                  >
+                <label class="form-label small text-muted fw-bold">ФАКТИЧЕСКИЙ ОСТАТОК</label>
+                <div class="quantity-input-wrapper d-flex align-items-center bg-light rounded-pill p-1">
+                  <button type="button" class="btn btn-qty" @click="newQuantity > 0 ? newQuantity-- : null">
                     <i class="bi bi-dash"></i>
                   </button>
                   <input
@@ -445,211 +369,100 @@ onMounted(async () => {
                     type="number"
                     class="form-control text-center border-0 bg-transparent font-monospace fw-bold"
                     min="0"
-                    :disabled="!!editingAdjustmentId"
+                    placeholder="не введено"
                   />
-                  <button
-                    type="button"
-                    class="btn btn-qty"
-                    @click="newQuantity++"
-                    :disabled="!!editingAdjustmentId"
-                  >
+                  <button aria-label="Увеличить количество" type="button" class="btn btn-qty" @click="newQuantity = (Number(newQuantity) || 0) + 1">
                     <i class="bi bi-plus"></i>
                   </button>
                 </div>
-                <div
-                  v-if="editingAdjustmentId"
-                  class="small text-center text-muted mt-2"
-                >
-                  Количество в истории не редактируется
-                </div>
-                <div class="mt-2 text-center">
+                <div v-if="newQuantity !== null && newQuantity !== ''" class="mt-2 text-center">
                   <span
                     class="small py-1 px-3 rounded-pill"
-                    :class="
-                      newQuantity < selectedProduct.stock_quantity
-                        ? 'bg-danger-subtle text-danger'
-                        : 'bg-success-subtle text-success'
-                    "
+                    :class="Number(newQuantity) < Number(selectedProduct.stock_quantity) ? 'bg-danger-subtle text-danger' : 'bg-success-subtle text-success'"
                   >
-                    <i
-                      class="bi"
-                      :class="
-                        newQuantity < selectedProduct.stock_quantity
-                          ? 'bi-arrow-down-short'
-                          : 'bi-arrow-up-short'
-                      "
-                    ></i>
-                    Разница:
-                    {{ Math.abs(newQuantity - selectedProduct.stock_quantity) }}
-                    шт.
+                    Разница: {{ round2(Number(newQuantity) - Number(selectedProduct.stock_quantity)) > 0 ? "+" : "" }}{{ formatQty(round2(Number(newQuantity) - Number(selectedProduct.stock_quantity))) }} шт.
                   </span>
                 </div>
               </div>
 
-              <div class="mb-0">
-                <label class="form-label small text-muted fw-bold"
-                  >ПРИЧИНА ИЗМЕНЕНИЯ</label
-                >
-                <select
-                  v-model="reason"
-                  class="form-select border-0 bg-light rounded-3 px-3 py-2"
-                >
-                  <option value="">Выберите причину...</option>
-                  <option value="damage">📦 Брак / Повреждение</option>
-                  <option value="theft">🚫 Кража</option>
-                  <option value="gift">🎁 Подарок / Акция</option>
-                  <option value="surplus">✨ Излишки (Инвентаризация)</option>
-                  <option value="other">⚙️ Прочее</option>
-                </select>
+              <div class="d-flex justify-content-end">
+                <button class="btn btn-sm btn-link text-secondary" @click="clearSelection">Закрыть</button>
               </div>
             </div>
 
+            <div class="mb-4">
+              <div class="form-label small text-muted fw-bold mb-2">ПОСЧИТАНО: {{ countItems.length }}</div>
+              <div v-if="countItems.length === 0" class="small text-muted">Пока ничего не посчитано</div>
+              <div
+                v-for="item in countItems"
+                :key="item.product_id"
+                class="d-flex align-items-center justify-content-between border-bottom py-2 gap-2"
+              >
+                <div class="small" style="min-width: 0">
+                  <div class="fw-bold text-truncate">{{ item.product?.name || "Удалённый товар" }}</div>
+                  <div class="text-muted">
+                    в системе {{ formatQty(item.product?.stock_quantity) }} → факт {{ formatQty(item.counted_quantity) }}
+                  </div>
+                </div>
+                <div class="d-flex align-items-center gap-2 flex-shrink-0">
+                  <span
+                    class="badge rounded-pill"
+                    :class="diffOf(item) < 0 ? 'bg-danger-subtle text-danger' : diffOf(item) > 0 ? 'bg-success-subtle text-success' : 'bg-light text-muted'"
+                  >
+                    {{ diffOf(item) > 0 ? "+" : "" }}{{ formatQty(diffOf(item)) }}
+                  </span>
+                  <button class="adm-ico danger" title="Убрать из инвентаризации" @click="removeFromCount(item.product_id)">
+                    <i class="bi bi-x-lg"></i>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div class="mb-3">
+              <label class="form-label small text-muted fw-bold">ОПИСАНИЕ (для списания и прихода)</label>
+              <textarea
+                v-model="applyNotes"
+                class="form-control bg-light border-0 rounded-3"
+                rows="2"
+                placeholder="Например: инвентаризация склада 05.12"
+              ></textarea>
+            </div>
+
             <button
-              class="btn btn-save-adj w-100 py-3 rounded-pill mt-2"
-              :class="{ 'btn-warning': editingAdjustmentId }"
-              :disabled="!selectedProduct || !reason"
-              @click="handleSubmit"
+              class="btn btn-save-adj w-100 py-3 rounded-pill"
+              :disabled="applying || countItems.length === 0"
+              @click="applyCount"
             >
-              {{
-                editingAdjustmentId
-                  ? "Обновить запись"
-                  : "Зафиксировать остаток"
-              }}
+              <span v-if="applying" class="spinner-border spinner-border-sm me-2"></span>
+              Применить инвентаризацию
             </button>
+            <div class="small text-muted mt-2 text-center">
+              Остатки изменятся только после этой кнопки. Недостача → списание, излишек → приход.
+            </div>
           </div>
         </div>
       </div>
 
       
       <div class="col-lg-8">
-        <div class="card border-0 shadow-sm rounded-4 overflow-hidden">
-          <div class="p-3 border-bottom bg-white d-flex justify-content-between align-items-center gap-2">
-            <h5 class="fw-bold mb-0">История движений</h5>
-            <button class="adm-ico primary" style="width: 36px; height: 36px;" title="Обновить" @click="loadData">
-              <i class="bi bi-arrow-clockwise"></i>
-            </button>
+        <div class="card border-0 shadow-sm rounded-4 overflow-hidden mt-3">
+          <div class="p-3 border-bottom bg-white">
+            <h5 class="fw-bold mb-0">Документы: списания и оприходования</h5>
+            <div class="small text-muted">Создаются при применении инвентаризации. Полный журнал — в разделе «Оприходования и списания»</div>
           </div>
-          <div class="p-3 bg-light border-bottom">
-            <div class="adm-filters">
-              <div class="adm-filter-full adm-filter-wide">
-                <label class="form-label">Поиск</label>
-                <input v-model="historyFilters.search" type="text" class="form-control form-control-sm rounded-3" placeholder="Товар или SKU..." />
-              </div>
-              <div class="adm-filter-full">
-                <label class="form-label">Причина</label>
-                <select v-model="historyFilters.reason" class="form-select form-select-sm rounded-3" @change="loadData">
-                  <option value="">Все причины</option>
-                  <option value="damage">📦 Брак</option>
-                  <option value="theft">🚫 Кража</option>
-                  <option value="gift">🎁 Подарок</option>
-                  <option value="surplus">✨ Излишки</option>
-                  <option value="other">⚙️ Прочее</option>
-                </select>
-              </div>
-              <div>
-                <label class="form-label">С даты</label>
-                <input v-model="historyFilters.date_from" type="date" class="form-control form-control-sm rounded-3" @change="loadData" />
-              </div>
-              <div>
-                <label class="form-label">По дату</label>
-                <input v-model="historyFilters.date_to" type="date" class="form-control form-control-sm rounded-3" @change="loadData" />
-              </div>
-              <div class="adm-filter-full">
-                <button class="btn btn-sm btn-outline-secondary rounded-3 w-100" @click="resetHistoryFilters">
-                  <i class="bi bi-x-circle me-1"></i>Сброс
-                </button>
-              </div>
+          <div v-if="documents.length === 0" class="adm-empty">Документов пока нет</div>
+          <div v-for="doc in documents" :key="doc.id" class="p-3 border-bottom">
+            <div class="d-flex justify-content-between align-items-center mb-1">
+              <span>
+                <span class="badge-type" :class="doc.type === 'write_off' ? 'negative' : 'positive'">{{ docTypeLabel(doc.type) }}</span>
+                <span class="small text-muted ms-2">№{{ doc.id }} · {{ formatAdjDate(doc.created_at) }} · {{ doc.user?.name || "—" }}</span>
+              </span>
             </div>
-          </div>
-
-          <div v-if="adjustments.length === 0" class="adm-empty">
-            <i class="bi bi-journal-x fs-1 opacity-50 d-block mb-2"></i>
-            Движений пока не зафиксировано
-          </div>
-          <template v-else>
-            <!-- Телефон -->
-            <div class="adm-mlist d-md-none">
-              <div v-for="adj in adjustments" :key="adj.id" class="adm-mcard">
-                <div class="adm-mline">
-                  <span class="adm-mtitle">{{ adj.product?.name || "Удалённый товар" }}</span>
-                  <span class="adm-mval font-monospace" :class="adjDiff(adj) >= 0 ? 'text-success' : 'text-danger'">
-                    {{ adjDiff(adj) > 0 ? "+" : "" }}{{ adjDiffShown(adj) }}
-                  </span>
-                </div>
-                <div class="adm-mline">
-                  <span class="adm-msub">
-                    {{ formatAdjDate(adj.created_at) }} · {{ getReasonTextInRu(adj.reason_text, adj.reason) }}
-                  </span>
-                  <div class="adm-mactions">
-                    <button class="adm-ico primary" title="Править" @click="handleEdit(adj)">
-                      <i class="bi bi-pencil"></i>
-                    </button>
-                    <button v-if="authStore.hasPermission('inventory.delete')" class="adm-ico danger" title="Удалить" @click="handleDelete(adj.id)">
-                      <i class="bi bi-trash"></i>
-                    </button>
-                  </div>
-                </div>
-              </div>
+            <div v-if="doc.notes" class="small fst-italic mb-1">{{ doc.notes }}</div>
+            <div v-for="it in doc.items" :key="it.id" class="small d-flex justify-content-between">
+              <span class="text-truncate me-2">{{ it.product?.name || "Удалённый товар" }}</span>
+              <span class="font-monospace fw-bold flex-shrink-0">{{ doc.type === "write_off" ? "−" : "+" }}{{ formatQty(it.quantity) }}</span>
             </div>
-
-            <!-- Планшет и десктоп -->
-            <div class="adm-table-wrap d-none d-md-block" style="max-height: calc(100vh - 400px); min-height: 260px;">
-              <table class="adm-table">
-                <thead>
-                  <tr>
-                    <th>№</th>
-                    <th>Дата</th>
-                    <th>Товар</th>
-                    <th>Тип</th>
-                    <th class="text-end">Кол-во</th>
-                    <th>Причина</th>
-                    <th class="text-end"></th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr v-for="adj in adjustments" :key="adj.id">
-                    <td class="adm-nowrap text-muted">#{{ adj.id }}</td>
-                    <td class="adm-nowrap small">{{ formatAdjDate(adj.created_at) }}</td>
-                    <td class="adm-clip" :title="adj.product?.name">
-                      <span class="fw-bold">{{ adj.product?.name || "Удалённый товар" }}</span>
-                      <span class="text-muted small ms-2 font-monospace">{{ adj.product?.sku || "" }}</span>
-                    </td>
-                    <td class="adm-nowrap">
-                      <span v-if="adjDiff(adj) > 0" class="badge-type positive">Оприходование</span>
-                      <span v-else-if="adjDiff(adj) < 0" class="badge-type negative">Списание</span>
-                      <span v-else class="badge-type text-muted border">Коррекция</span>
-                    </td>
-                    <td class="adm-nowrap text-end fw-bold font-monospace" :class="adjDiff(adj) >= 0 ? 'text-success' : 'text-danger'">
-                      {{ adjDiff(adj) > 0 ? "+" : "" }}{{ adjDiffShown(adj) }}
-                    </td>
-                    <td class="adm-nowrap text-muted small">{{ getReasonTextInRu(adj.reason_text, adj.reason) }}</td>
-                    <td class="adm-nowrap text-end">
-                      <div class="d-inline-flex gap-1">
-                        <button class="adm-ico primary" title="Править" @click="handleEdit(adj)">
-                          <i class="bi bi-pencil"></i>
-                        </button>
-                        <button v-if="authStore.hasPermission('inventory.delete')" class="adm-ico danger" title="Удалить" @click="handleDelete(adj.id)">
-                          <i class="bi bi-trash"></i>
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-          </template>
-
-          <div
-            v-if="historyData.last_page > 1"
-            class="p-2 border-top bg-light d-flex justify-content-center align-items-center gap-2"
-          >
-            <button class="btn btn-sm btn-light rounded-pill px-3" :disabled="historyData.current_page <= 1" @click="changeHistoryPage(historyData.current_page - 1)">
-              <i class="bi bi-chevron-left"></i>
-            </button>
-            <span class="small fw-bold">{{ historyData.current_page }} / {{ historyData.last_page }}</span>
-            <button class="btn btn-sm btn-light rounded-pill px-3" :disabled="historyData.current_page >= historyData.last_page" @click="changeHistoryPage(historyData.current_page + 1)">
-              <i class="bi bi-chevron-right"></i>
-            </button>
           </div>
         </div>
       </div>
@@ -701,7 +514,7 @@ onMounted(async () => {
 
 .search-item {
   cursor: pointer;
-  transition: all 0.2s;
+  transition: 0.2s; transition-property: background, background-color, border-color, border-left-color, box-shadow, color, opacity, transform;
   border-left: 3px solid transparent;
 }
 
@@ -732,7 +545,7 @@ onMounted(async () => {
   border: none;
   background: white;
   color: #334155;
-  transition: all 0.2s;
+  transition: 0.2s; transition-property: background, background-color, border-color, box-shadow, color, opacity, transform;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -750,7 +563,7 @@ onMounted(async () => {
   color: white;
   border: none;
   font-weight: 700;
-  transition: all 0.3s;
+  transition: 0.3s; transition-property: background, background-color, border-color, box-shadow, color, opacity, transform;
 }
 
 .btn-save-adj:hover:not(:disabled) {
@@ -766,7 +579,7 @@ onMounted(async () => {
 thead th {
   background: #f8fafc;
   color: #64748b;
-  font-size: 0.7rem;
+  font-size: 0.75rem;
   font-weight: 800;
   text-transform: uppercase;
   letter-spacing: 0.05em;
@@ -807,7 +620,7 @@ thead th {
   display: flex;
   align-items: center;
   justify-content: center;
-  transition: all 0.3s;
+  transition: 0.3s; transition-property: background, background-color, border-color, box-shadow, color, opacity, transform;
 }
 
 .btn-refresh-circle:hover {
@@ -842,8 +655,8 @@ thead th {
   display: flex;
   align-items: center;
   justify-content: center;
-  transition: all 0.2s;
-  font-size: 0.85rem;
+  transition: 0.2s; transition-property: background-color, border-color, box-shadow, color, opacity, transform;
+  font-size: 0.875rem;
 }
 .pagination-premium li.active button {
   background: #0891b2;

@@ -19,7 +19,86 @@ const shippingAddress = ref({
   address_line_1: "",
   address_line_2: "",
   is_default: true,
+  // Точка, выбранная на карте; без неё адрес введён только текстом
+  latitude: null,
+  longitude: null,
 });
+
+// ─── Выбор адреса на карте ──────────────────────────────────────────
+const showMap = ref(false);
+// Выбор адреса на карте временно скрыт; вернуть — поставить true
+const SHOW_MAP_BUTTON = false;
+const addressInput = ref(null);
+const mapNotice = ref(null); // { type, text } — подсказка под полем адреса
+// Строка, которую в поле «Адрес» подставила карта: отличает её от набранной
+// вручную
+const mapFilledText = ref(null);
+// Точка из последнего заказа — только чтобы открыть на ней карту; в новый
+// заказ она не попадает, пока покупатель её не подтвердит
+const lastSavedPoint = ref(null);
+
+const toPoint = (address) =>
+  address?.latitude != null && address?.longitude != null
+    ? { lat: Number(address.latitude), lng: Number(address.longitude) }
+    : null;
+
+const selectedPoint = computed(() => toPoint(shippingAddress.value));
+
+const loadLastSavedPoint = async () => {
+  try {
+    const addresses = await useAddresses().getAddresses({ type: "shipping" });
+    const latest = (addresses || [])
+      .filter((a) => toPoint(a))
+      .sort((a, b) => b.id - a.id)[0];
+    lastSavedPoint.value = toPoint(latest);
+  } catch {
+    // без неё карта откроется в центре города
+  }
+};
+
+const onMapConfirm = ({ lat, lng, address, precise }) => {
+  showMap.value = false;
+
+  const form = shippingAddress.value;
+  const samePoint =
+    selectedPoint.value &&
+    Math.abs(form.latitude - lat) < 0.000001 &&
+    Math.abs(form.longitude - lng) < 0.000001;
+
+  form.latitude = lat;
+  form.longitude = lng;
+
+  // Точку не двигали — дописанные покупателем квартира и подъезд остаются
+  if (samePoint && form.address_line_1.trim()) return;
+
+  if (address) {
+    form.address_line_1 = address;
+    mapFilledText.value = address;
+    mapNotice.value = precise
+      ? { type: "info", text: "Допишите квартиру или офис, если нужно." }
+      : { type: "info", text: "Проверьте адрес и допишите номер дома и квартиру." };
+    return;
+  }
+
+  // Адрес прежней точки к новой не относится; набранный вручную не трогаем
+  if (form.address_line_1 === mapFilledText.value) form.address_line_1 = "";
+  mapFilledText.value = null;
+  mapNotice.value = {
+    type: "warning",
+    text: form.address_line_1.trim()
+      ? "Адрес точки определить не удалось. Точка сохранена — проверьте, что адрес в поле верный."
+      : "Адрес определить не удалось. Точка сохранена — укажите адрес вручную.",
+  };
+  // После закрытия карты: она возвращает фокус на кнопку, откуда открыта
+  nextTick(() => addressInput.value?.focus());
+};
+
+const clearMapPoint = () => {
+  shippingAddress.value.latitude = null;
+  shippingAddress.value.longitude = null;
+  mapFilledText.value = null;
+  mapNotice.value = null;
+};
 
 const showTermsModal = ref(false);
 const paymentMethod = ref("cash"); 
@@ -51,7 +130,9 @@ const loadCustomerInfoFromStorage = () => {
   try {
     const saved = localStorage.getItem(CUSTOMER_STORAGE_KEY);
     if (saved) {
-      Object.assign(shippingAddress.value, JSON.parse(saved));
+      const { map_text, ...info } = JSON.parse(saved);
+      Object.assign(shippingAddress.value, info);
+      mapFilledText.value = map_text || null;
     }
   } catch (err) {
 
@@ -59,11 +140,27 @@ const loadCustomerInfoFromStorage = () => {
 };
 
 const saveCustomerInfoToStorage = () => {
-  const { first_name, last_name, phone, address_line_1, address_line_2 } =
-    shippingAddress.value;
+  const {
+    first_name,
+    last_name,
+    phone,
+    address_line_1,
+    address_line_2,
+    latitude,
+    longitude,
+  } = shippingAddress.value;
   localStorage.setItem(
     CUSTOMER_STORAGE_KEY,
-    JSON.stringify({ first_name, last_name, phone, address_line_1, address_line_2 })
+    JSON.stringify({
+      first_name,
+      last_name,
+      phone,
+      address_line_1,
+      address_line_2,
+      latitude,
+      longitude,
+      map_text: mapFilledText.value,
+    })
   );
 };
 
@@ -91,6 +188,7 @@ const loadData = async () => {
     }
 
     loadCustomerInfoFromStorage();
+    loadLastSavedPoint();
   } catch (err) {
     error.value = err.data?.message || "Ошибка загрузки данных";
   } finally {
@@ -214,16 +312,56 @@ onMounted(() => {
 
                 <div class="row g-3 mb-4">
                   <div class="col-12">
-                    <label class="form-label fw-medium"
+                    <label class="form-label fw-medium" for="checkout-address"
                       >Адрес (улица, дом, квартира) *</label
                     >
-                    <input
-                      v-model="shippingAddress.address_line_1"
-                      type="text"
-                      class="form-control form-control-lg rounded-3"
-                      required
-                      placeholder="ул. Чуй, д. 1, кв. 10"
-                    />
+                    <div class="input-group input-group-lg">
+                      <input
+                        id="checkout-address"
+                        ref="addressInput"
+                        v-model="shippingAddress.address_line_1"
+                        type="text"
+                        class="form-control rounded-start-3"
+                        required
+                        maxlength="255"
+                        placeholder="ул. Чуй, д. 1, кв. 10"
+                      />
+                      <button
+                        v-if="SHOW_MAP_BUTTON"
+                        type="button"
+                        class="btn btn-outline-primary rounded-end-3 px-3"
+                        title="Выбрать адрес на карте"
+                        aria-label="Выбрать адрес на карте"
+                        @click="showMap = true"
+                      >
+                        <i class="bi bi-geo-alt-fill"></i>
+                        <span class="d-none d-sm-inline ms-2">На карте</span>
+                      </button>
+                    </div>
+                    <div
+                      v-if="mapNotice"
+                      class="small mt-2"
+                      :class="
+                        mapNotice.type === 'warning'
+                          ? 'text-warning-emphasis fw-semibold'
+                          : 'text-muted'
+                      "
+                      role="status"
+                    >
+                      {{ mapNotice.text }}
+                    </div>
+                    <div v-if="selectedPoint" class="small text-muted mt-1">
+                      <i class="bi bi-pin-map-fill text-success me-1"></i>
+                      Точка на карте: {{ selectedPoint.lat.toFixed(6) }},
+                      {{ selectedPoint.lng.toFixed(6) }}
+                      <button
+                        type="button"
+                        class="btn btn-link btn-sm text-danger p-0 ms-2 align-baseline"
+                        @click="clearMapPoint"
+                      >
+                        Убрать
+                      </button>
+                    </div>
                   </div>
                   <div class="col-12">
                     <label class="form-label fw-medium"
@@ -252,6 +390,11 @@ onMounted(() => {
                         : ''
                     "
                     @click="paymentMethod = 'cash'"
+                    role="radio"
+                    tabindex="0"
+                    :aria-checked="paymentMethod === 'cash'"
+                    @keydown.enter.prevent="paymentMethod = 'cash'"
+                    @keydown.space.prevent="paymentMethod = 'cash'"
                   >
                     <div class="d-flex align-items-center">
                       <div
@@ -283,6 +426,11 @@ onMounted(() => {
                         : ''
                     "
                     @click="paymentMethod = 'mbank'"
+                    role="radio"
+                    tabindex="0"
+                    :aria-checked="paymentMethod === 'mbank'"
+                    @keydown.enter.prevent="paymentMethod = 'mbank'"
+                    @keydown.space.prevent="paymentMethod = 'mbank'"
                   >
                     <div class="d-flex align-items-center">
                       <div
@@ -414,7 +562,7 @@ onMounted(() => {
                     <span
                       class="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-primary border-2 border-white shadow-sm"
                       style="
-                        font-size: 0.7rem;
+                        font-size: 0.75rem;
                         min-width: 22px;
                         height: 22px;
                         display: flex;
@@ -428,7 +576,7 @@ onMounted(() => {
                   <div class="ms-3 flex-grow-1 overflow-hidden">
                     <h6
                       class="mb-1 text-truncate fw-bold"
-                      style="font-size: 0.85rem"
+                      style="font-size: 0.875rem"
                     >
                       {{ item.product.name }}
                     </h6>
@@ -438,7 +586,7 @@ onMounted(() => {
                   </div>
                   <div
                     class="ms-2 fw-bold text-nowrap"
-                    style="font-size: 0.9rem"
+                    style="font-size: 0.875rem"
                   >
                     {{ formatPrice(item.price * item.quantity) }}
                   </div>
@@ -497,7 +645,14 @@ onMounted(() => {
       </div>
     </div>
 
-    
+    <LazyMapAddressPicker
+      v-if="showMap"
+      :point="selectedPoint || lastSavedPoint"
+      @close="showMap = false"
+      @confirm="onMapConfirm"
+    />
+
+
     <UiBaseModal
       v-if="showTermsModal"
       :show="showTermsModal"
@@ -539,11 +694,11 @@ onMounted(() => {
   align-items: center;
   justify-content: center;
   font-weight: 700;
-  font-size: 0.9rem;
+  font-size: 0.875rem;
 }
 
 .form-label {
-  font-size: 0.9rem;
+  font-size: 0.875rem;
   color: #64748b;
   margin-bottom: 0.5rem;
 }
@@ -553,7 +708,7 @@ onMounted(() => {
   border: 1.5px solid #e2e8f0;
   padding: 0.75rem 1rem;
   font-size: 1rem;
-  transition: all 0.2s ease;
+  transition: 0.2s ease; transition-property: background, background-color, border-color, box-shadow, color, opacity, transform;
 }
 
 .form-control:focus,
@@ -589,9 +744,12 @@ onMounted(() => {
 }
 
 .breadcrumb-item a {
+  display: inline-block;
+  padding: 14px 0;
+  margin: -14px 0;
   color: #64748b;
   text-decoration: none;
-  font-size: 0.9rem;
+  font-size: 0.875rem;
 }
 
 .breadcrumb-item.active {

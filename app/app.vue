@@ -7,5 +7,6 @@
   <ClientOnly>
     <PwaOfflineIndicator />
     <PwaUpdatePrompt />
+    <NativeOfflineScreen />
   </ClientOnly>
 </template>

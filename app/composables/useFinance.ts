@@ -19,14 +19,22 @@ export const useFinance = () => {
     });
   };
 
-  const deleteTransaction = async (id: number | string) => {
-    try {
-      return await apiFetch(`/finances/${id}`, {
-        method: "DELETE",
-      });
-    } catch (error) {
-      throw error;
-    }
+  // Удаление мягкое, причина обязательна и попадает в журнал
+  const deleteTransaction = async (id: number | string, reason: string) => {
+    return await apiFetch(`/finances/${id}`, {
+      method: "DELETE",
+      body: { reason },
+    });
+  };
+
+  // Журнал правок и удалений одной операции
+  const getTransactionHistory = async (id: number | string) => {
+    return await apiFetch(`/finances/${id}/history`);
+  };
+
+  // Остатки кассы и банка для шапки страницы
+  const getBalances = async () => {
+    return await apiFetch("/finances/balances");
   };
 
   const expenseCategories = [
@@ -62,6 +70,8 @@ export const useFinance = () => {
     createTransaction,
     updateTransaction,
     deleteTransaction,
+    getTransactionHistory,
+    getBalances,
     expenseCategories,
     getCategoryLabel,
   };

@@ -101,6 +101,8 @@ export const useAuth = () => {
 
   const logout = async () => {
     try {
+      // Пока токен входа ещё действует — отвязать push от этого устройства
+      await unregisterPushToken(api.apiFetch);
       await api.apiFetch("/logout", {
         method: "POST",
       });

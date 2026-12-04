@@ -168,13 +168,13 @@ onMounted(fetchBanners);
                 banner.section
               }}</span>
               <div>
-                <button
+                <button aria-label="Редактировать"
                   class="btn btn-sm btn-light rounded-circle me-1"
                   @click="openEditModal(banner)"
                 >
                   <i class="bi bi-pencil"></i>
                 </button>
-                <button
+                <button aria-label="Удалить"
                   class="btn btn-sm btn-light rounded-circle text-danger"
                   @click="remove(banner.id)"
                 >

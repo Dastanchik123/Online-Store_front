@@ -486,7 +486,7 @@ onMounted(fetchStats);
   /* Декоративная иконка выступает за край карточки (right/bottom < 0) —
      без обрезки она растягивала страницу вбок на телефоне */
   overflow: hidden;
-  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+  transition: 0.3s cubic-bezier(0.4, 0, 0.2, 1); transition-property: background-color, border-color, box-shadow, color, opacity, transform;
 }
 
 .kpi-card:hover {

@@ -229,6 +229,8 @@ const savePrinter = () => {
 };
 
 onMounted(async () => {
+  // Возврат наличными отсюда тоже идёт через ящик смены (заголовок X-Pos-Shift)
+  usePosShift().refresh().catch(() => {});
   if (process.client) {
     const saved = localStorage.getItem("print_template");
     if (saved) printTemplate.value = saved;
@@ -280,7 +282,7 @@ onMounted(async () => {
             </div>
             <div
               class="small text-white fw-bold pe-2"
-              style="font-size: 0.8rem"
+              style="font-size: 0.875rem"
             >
               {{ authStore.user?.name }}
             </div>
@@ -347,6 +349,20 @@ onMounted(async () => {
                 <small class="text-muted">Проверка продаж</small>
               </div>
             </button>
+          </div>
+          <div v-if="authStore.hasPermission('labels.print_weighted')" class="col-md-4">
+            <NuxtLink
+              to="/admin/print-labels"
+              class="action-btn p-4 rounded-4 d-flex align-items-center text-decoration-none border h-100"
+            >
+              <div class="icon-box bg-success text-white rounded-3 me-3">
+                <i class="bi bi-upc-scan fs-4"></i>
+              </div>
+              <div>
+                <div class="fw-bold text-dark">Весовые этикетки</div>
+                <small class="text-muted">Взвесить и напечатать штрихкод</small>
+              </div>
+            </NuxtLink>
           </div>
           <!-- Возврат требует orders.edit (выдаётся в «Права доступа») — без
                права кнопка вела к 403 «Missing permission» -->
@@ -874,7 +890,7 @@ onMounted(async () => {
               <h5 class="modal-title fw-bold m-0 text-white">Просмотр документа</h5>
               <div class="small text-white-50">Вы можете распечатать накладную или закрыть просмотр</div>
             </div>
-            <button type="button" class="btn-primary rounded-circle p-2 border-0 d-flex align-items-center justify-content-center" style="width: 32px; height: 32px; opacity: 0.8;" @click="showPreviewModal = false">
+            <button aria-label="Закрыть" type="button" class="btn-primary rounded-circle p-2 border-0 d-flex align-items-center justify-content-center" style="width: 32px; height: 32px; opacity: 0.8;" @click="showPreviewModal = false">
               <i class="bi bi-x-lg text-white" style="font-size: 14px;"></i>
             </button>
           </div>
@@ -926,7 +942,7 @@ onMounted(async () => {
   justify-content: center;
 }
 .action-btn {
-  transition: all 0.3s ease;
+  transition: 0.3s ease; transition-property: background, background-color, border-color, box-shadow, color, opacity, transform;
   background: #f8fafc;
 }
 .action-btn:hover {

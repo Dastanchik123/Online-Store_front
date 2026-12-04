@@ -28,8 +28,8 @@
     <NuxtLink to="/cart" class="nav-item" active-class="active">
       <span class="position-relative">
         <i class="bi bi-cart" aria-hidden="true"></i>
-        <span v-if="cartStore.itemsCount > 0" class="nav-badge">{{
-          cartStore.itemsCount
+        <span v-if="cartCount > 0" class="nav-badge">{{
+          cartCount
         }}</span>
       </span>
       <span>Корзина</span>
@@ -51,6 +51,10 @@
 
 <script setup>
 const cartStore = useCartStore();
+// Корзина берётся из localStorage — на сервере её нет; показываем после монтирования
+const mounted = ref(false);
+onMounted(() => { mounted.value = true; });
+const cartCount = computed(() => (mounted.value ? cartStore.itemsCount : 0));
 const mobileMenu = useMobileMenu();
 </script>
 
@@ -70,7 +74,9 @@ const mobileMenu = useMobileMenu();
   justify-content: space-around;
   background: #0f172a;
   border-top: 1px solid rgba(255, 255, 255, 0.08);
-  padding-bottom: env(safe-area-inset-bottom, 0);
+  /* env() — браузер; --safe-area-inset-bottom подставляет Capacitor в
+     мобильном приложении, где env() на части WebView отдаёт 0 */
+  padding-bottom: max(env(safe-area-inset-bottom, 0px), var(--safe-area-inset-bottom, 0px));
   box-shadow: 0 -4px 20px rgba(0, 0, 0, 0.15);
 }
 
@@ -87,14 +93,14 @@ const mobileMenu = useMobileMenu();
   border: none;
   color: rgba(255, 255, 255, 0.6);
   text-decoration: none;
-  font-size: 0.68rem;
+  font-size: 0.75rem;
   font-weight: 600;
   line-height: 1.1;
   transition: color 0.2s ease;
 }
 
 .nav-item i {
-  font-size: 1.3rem;
+  font-size: 1.25rem;
   line-height: 1;
 }
 
@@ -112,7 +118,7 @@ const mobileMenu = useMobileMenu();
   right: -8px;
   background: #ef4444;
   color: #fff;
-  font-size: 0.6rem;
+  font-size: 0.75rem;
   font-weight: 700;
   min-width: 15px;
   height: 15px;

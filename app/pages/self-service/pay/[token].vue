@@ -96,10 +96,10 @@ async function confirm() {
   width: 100%;
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.08);
 }
-.pay-card h1 { font-size: 1.35rem; font-weight: 800; margin-bottom: 14px; color: #0f172a; }
+.pay-card h1 { font-size: 1.25rem; font-weight: 800; margin-bottom: 14px; color: #0f172a; }
 .pay-order { color: #64748b; margin-bottom: 6px; }
-.pay-amount { font-size: 1.8rem; font-weight: 800; color: #0ea5e9; margin-bottom: 16px; }
-.pay-hint { color: #64748b; font-size: 0.9rem; margin-bottom: 24px; }
+.pay-amount { font-size: 1.75rem; font-weight: 800; color: #0ea5e9; margin-bottom: 16px; }
+.pay-hint { color: #64748b; font-size: 0.875rem; margin-bottom: 24px; }
 .pay-confirm-btn {
   width: 100%;
   padding: 18px;
@@ -107,7 +107,7 @@ async function confirm() {
   border-radius: 14px;
   background: #0ea5e9;
   color: #fff;
-  font-size: 1.1rem;
+  font-size: 1.125rem;
   font-weight: 800;
 }
 .pay-confirm-btn:disabled { background: #cbd5e1; }

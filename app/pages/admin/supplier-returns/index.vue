@@ -567,7 +567,7 @@ onUnmounted(() => {
           Всего записей: <span class="text-dark">{{ returnData.total }}</span>
         </div>
         <div class="d-flex align-items-center gap-2">
-          <button class="btn btn-sm btn-light rounded-pill px-3" :disabled="filters.page <= 1" @click="changePage(filters.page - 1)">
+          <button aria-label="Предыдущая страница" class="btn btn-sm btn-light rounded-pill px-3" :disabled="filters.page <= 1" @click="changePage(filters.page - 1)">
             <i class="bi bi-chevron-left"></i>
           </button>
           <span class="small fw-bold">{{ filters.page }} / {{ returnData.last_page }}</span>
@@ -621,7 +621,7 @@ onUnmounted(() => {
           </div>
           <table v-else class="table mb-0 align-middle return-table">
             <thead class="bg-light">
-              <tr style="font-size: 0.7rem; color: #64748b; text-transform: uppercase">
+              <tr style="font-size: 0.75rem; color: #64748b; text-transform: uppercase">
                 <th class="ps-3">Товар</th>
                 <th class="text-center">Закуплено</th>
                 <th class="text-center">Возвращено</th>
@@ -636,7 +636,7 @@ onUnmounted(() => {
               <tr v-for="(item, index) in form.items" :key="item.purchase_item_id" class="return-row">
                 <td class="ps-3 rr-name">
                   <div class="fw-bold text-dark small">{{ item.name }}</div>
-                  <div class="text-muted" style="font-size: 11px">{{ item.sku }}</div>
+                  <div class="text-muted" style="font-size: 0.75rem">{{ item.sku }}</div>
                 </td>
                 <td class="text-center small rr-bought" data-label="Закуплено">{{ item.quantity_purchased }} {{ item.unit }}</td>
                 <td class="text-center small text-muted rr-ret" data-label="Возвращено">{{ item.returned_before }} {{ item.unit }}</td>
@@ -733,12 +733,12 @@ onUnmounted(() => {
 .btn-tab {
   background: transparent;
   border: none;
-  font-size: 0.85rem;
+  font-size: 0.875rem;
   font-weight: 700;
   padding: 0.6rem 1.2rem;
   border-radius: 50px;
   color: rgba(255, 255, 255, 0.6);
-  transition: all 0.3s;
+  transition: 0.3s; transition-property: background, background-color, border-color, box-shadow, color, opacity, transform;
 }
 
 .btn-tab.active {
@@ -759,7 +759,7 @@ onUnmounted(() => {
   padding: 1rem 2rem;
   border-radius: 50px;
   font-weight: 800;
-  transition: all 0.3s;
+  transition: 0.3s; transition-property: background, background-color, border-color, box-shadow, color, opacity, transform;
 }
 
 .btn-receive-large:hover:not(:disabled) {
@@ -789,8 +789,8 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   justify-content: center;
-  transition: all 0.2s;
-  font-size: 0.85rem;
+  transition: 0.2s; transition-property: background-color, border-color, box-shadow, color, opacity, transform;
+  font-size: 0.875rem;
 }
 .pagination-premium li.active button {
   background: #38bdf8;
@@ -911,7 +911,7 @@ onUnmounted(() => {
   .return-table [data-label]::before {
     content: attr(data-label);
     display: block;
-    font-size: 0.62rem;
+    font-size: 0.75rem;
     font-weight: 700;
     color: #94a3b8;
     text-transform: uppercase;

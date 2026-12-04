@@ -30,7 +30,9 @@ const tabs = [
   { key: "label-editor", label: "Редактор этикетки/ценника", icon: "bi-easel3" },
   { key: "printers", label: "Принтеры", icon: "bi-printer" },
 ];
-const activeTab = ref("general");
+// ?tab=label-editor — открыть сразу нужную вкладку (ссылка со страницы печати этикеток)
+const queryTab = useRoute().query.tab;
+const activeTab = ref(tabs.some((t) => t.key === queryTab) ? queryTab : "general");
 
 const defaultPriceTagTemplate = () => ({
   width_mm: 58,
@@ -84,6 +86,7 @@ const fetchSettings = async () => {
 
     lastSyncedPriceTag.value = obj.label_active_template_price_tag || "";
     lastSyncedBarcode.value = obj.label_active_template_barcode || "";
+    lastSyncedWeighted.value = obj.label_active_template_weighted || "";
     lastSyncedAllTemplates.value = obj.label_templates_all || "";
 
     settingsLoaded.value = true;
@@ -124,6 +127,7 @@ const save = async () => {
 // как и остальные вкладки настроек, без отдельного автосохранения.
 const lastSyncedPriceTag = ref(undefined);
 const lastSyncedBarcode = ref(undefined);
+const lastSyncedWeighted = ref(undefined);
 const lastSyncedAllTemplates = ref(undefined);
 const hasUnsavedLabelChanges = ref(false);
 
@@ -164,11 +168,13 @@ const handleLabelEditorMessage = (event) => {
 
   const priceTagJson = event.data.priceTag ? JSON.stringify(event.data.priceTag) : "";
   const barcodeJson = event.data.barcode ? JSON.stringify(event.data.barcode) : "";
+  const weightedJson = event.data.weighted ? JSON.stringify(event.data.weighted) : "";
   const allTemplatesJson = event.data.allTemplates ? JSON.stringify(event.data.allTemplates) : "";
 
   const updates = {};
   if (priceTagJson !== lastSyncedPriceTag.value) updates.label_active_template_price_tag = priceTagJson;
   if (barcodeJson !== lastSyncedBarcode.value) updates.label_active_template_barcode = barcodeJson;
+  if (weightedJson !== lastSyncedWeighted.value) updates.label_active_template_weighted = weightedJson;
   if (allTemplatesJson !== lastSyncedAllTemplates.value) updates.label_templates_all = allTemplatesJson;
   if (Object.keys(updates).length === 0) return;
 
@@ -177,6 +183,7 @@ const handleLabelEditorMessage = (event) => {
   Object.assign(sett.value, updates);
   lastSyncedPriceTag.value = priceTagJson;
   lastSyncedBarcode.value = barcodeJson;
+  lastSyncedWeighted.value = weightedJson;
   lastSyncedAllTemplates.value = allTemplatesJson;
   hasUnsavedLabelChanges.value = true;
 };
@@ -622,7 +629,7 @@ onMounted(loadPrinterSettings);
         </h6>
         <div
           class="alert alert-info py-2 px-3 mb-3 border-0 rounded-3"
-          style="font-size: 0.7rem; background: #f0f9ff; color: #0369a1"
+          style="font-size: 0.75rem; background: #f0f9ff; color: #0369a1"
         >
           <i class="bi bi-info-circle me-1"></i> Название магазина, ИНН и
           Адрес подставляются автоматически во все документы.
@@ -743,7 +750,7 @@ onMounted(loadPrinterSettings);
         </div>
         <table v-else class="table align-middle mb-0">
           <thead class="bg-light">
-            <tr style="font-size: 0.7rem; color: #64748b; text-transform: uppercase;">
+            <tr style="font-size: 0.75rem; color: #64748b; text-transform: uppercase;">
               <th>Принтер</th>
               <th width="240">Формат по умолчанию</th>
               <th width="160">Ширина ленты, мм</th>
@@ -795,7 +802,7 @@ onMounted(loadPrinterSettings);
   border: none;
   padding: 0.65rem 1.1rem;
   font-weight: 600;
-  font-size: 0.85rem;
+  font-size: 0.875rem;
   color: #64748b;
   border-bottom: 2px solid transparent;
   margin-bottom: -1px;

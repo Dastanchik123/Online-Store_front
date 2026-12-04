@@ -668,14 +668,15 @@ onUnmounted(() => {
             </div>
             <div class="ss-qty-stepper">
               <button
+                aria-label="Уменьшить количество"
                 @click="requestStaffAction(item.quantity <= 1 ? 'remove' : 'decrement', item)"
               >
                 <i class="bi bi-dash"></i>
               </button>
               <span>{{ item.quantity }}</span>
-              <button @click="incrementItem(item)"><i class="bi bi-plus"></i></button>
+              <button aria-label="Увеличить количество" @click="incrementItem(item)"><i class="bi bi-plus"></i></button>
             </div>
-            <button class="ss-remove-btn" @click="requestStaffAction('remove', item)">
+            <button class="ss-remove-btn" aria-label="Удалить из корзины" @click="requestStaffAction('remove', item)">
               <i class="bi bi-trash"></i>
             </button>
           </div>
@@ -713,7 +714,7 @@ onUnmounted(() => {
         <div v-if="activeHotGroup" class="ss-hot-modal">
           <div class="ss-hot-modal-header">
             <h3><i class="bi bi-fire"></i> {{ activeHotGroup }}</h3>
-            <button class="ss-hot-modal-close" @click="activeHotGroup = null">
+            <button class="ss-hot-modal-close" aria-label="Закрыть" @click="activeHotGroup = null">
               <i class="bi bi-x-lg"></i>
             </button>
           </div>
@@ -766,7 +767,7 @@ onUnmounted(() => {
           <button v-for="d in ['1','2','3','4','5','6','7','8','9']" :key="d" @click="pressStaffPinDigit(d)">
             {{ d }}
           </button>
-          <button class="ss-staff-pad-muted" @click="backspaceStaffPin">
+          <button class="ss-staff-pad-muted" aria-label="Стереть цифру" @click="backspaceStaffPin">
             <i class="bi bi-backspace"></i>
           </button>
           <button @click="pressStaffPinDigit('0')">0</button>
@@ -855,9 +856,9 @@ onUnmounted(() => {
   color: #fff;
   flex-shrink: 0;
 }
-.ss-title { font-size: 1.4rem; font-weight: 800; }
+.ss-title { font-size: 1.5rem; font-weight: 800; }
 .ss-header-right { display: flex; align-items: center; gap: 14px; }
-.ss-terminal { font-size: 0.9rem; opacity: 0.6; }
+.ss-terminal { font-size: 0.875rem; opacity: 0.6; }
 .ss-printer-btn {
   width: 36px;
   height: 36px;
@@ -899,12 +900,12 @@ onUnmounted(() => {
   top: 50%;
   transform: translateY(-50%);
   color: #94a3b8;
-  font-size: 1.3rem;
+  font-size: 1.25rem;
 }
 .ss-search input {
   width: 100%;
   padding: 18px 18px 18px 52px;
-  font-size: 1.2rem;
+  font-size: 1.25rem;
   border: none;
   border-radius: 14px;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
@@ -957,7 +958,7 @@ onUnmounted(() => {
   overflow: hidden;
 }
 .ss-search-row-img img { width: 100%; height: 100%; object-fit: cover; }
-.ss-search-row-img i { font-size: 1.4rem; color: #cbd5e1; }
+.ss-search-row-img i { font-size: 1.5rem; color: #cbd5e1; }
 .ss-search-row-info { flex: 1; min-width: 0; }
 .ss-search-row-name {
   font-size: 1rem;
@@ -967,24 +968,24 @@ onUnmounted(() => {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.ss-search-row-sku { font-size: 0.82rem; color: #94a3b8; margin-top: 2px; }
+.ss-search-row-sku { font-size: 0.875rem; color: #64748b; margin-top: 2px; }
 .ss-search-row-out { color: #ef4444; font-weight: 600; }
 .ss-search-row-price {
   flex-shrink: 0;
   font-weight: 800;
   color: #0ea5e9;
-  font-size: 1.05rem;
+  font-size: 1.125rem;
 }
 .ss-search-row-empty {
   padding: 24px;
   text-align: center;
-  color: #94a3b8;
+  color: #64748b;
 }
 
 .ss-loading, .ss-empty {
   margin: auto;
-  font-size: 1.2rem;
-  color: #94a3b8;
+  font-size: 1.25rem;
+  color: #64748b;
   text-align: center;
 }
 .ss-empty {
@@ -1049,7 +1050,7 @@ onUnmounted(() => {
   text-align: center;
 }
 .ss-product-name {
-  font-size: 0.92rem;
+  font-size: 1rem;
   font-weight: 600;
   color: #0f172a;
   line-height: 1.25;
@@ -1060,7 +1061,7 @@ onUnmounted(() => {
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
-.ss-product-price { margin-top: 4px; font-weight: 800; color: #0ea5e9; font-size: 1.05rem; }
+.ss-product-price { margin-top: 4px; font-weight: 800; color: #0ea5e9; font-size: 1.125rem; }
 
 /* Корзина — главный блок экрана: забирает больше половины ширины,
    слева остаются только поиск и подсказка */
@@ -1090,7 +1091,7 @@ onUnmounted(() => {
 }
 .ss-hot-sidebar-icon {
   color: #f97316;
-  font-size: 1.4rem;
+  font-size: 1.5rem;
   margin-bottom: 6px;
 }
 .ss-hot-tab {
@@ -1105,11 +1106,11 @@ onUnmounted(() => {
   flex-direction: column;
   align-items: center;
   gap: 4px;
-  font-size: 0.72rem;
+  font-size: 0.75rem;
   font-weight: 700;
   text-align: center;
 }
-.ss-hot-tab i { font-size: 1.3rem; color: #f97316; }
+.ss-hot-tab i { font-size: 1.25rem; color: #f97316; }
 .ss-hot-tab span {
   display: -webkit-box;
   -webkit-line-clamp: 2;
@@ -1153,7 +1154,7 @@ onUnmounted(() => {
   align-items: center;
   gap: 10px;
   margin: 0;
-  font-size: 1.3rem;
+  font-size: 1.25rem;
   font-weight: 800;
   color: #0f172a;
 }
@@ -1166,7 +1167,7 @@ onUnmounted(() => {
   border-radius: 50%;
   background: #ef4444;
   color: #fff;
-  font-size: 1.1rem;
+  font-size: 1.125rem;
 }
 .ss-hot-modal-grid {
   flex: 1;
@@ -1193,7 +1194,7 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   gap: 10px;
-  font-size: 1.3rem;
+  font-size: 1.25rem;
   font-weight: 800;
   color: #0f172a;
 }
@@ -1204,20 +1205,20 @@ onUnmounted(() => {
   border-radius: 999px;
   background: #0ea5e9;
   color: #fff;
-  font-size: 0.9rem;
+  font-size: 0.875rem;
   display: flex;
   align-items: center;
   justify-content: center;
 }
 .ss-cart-empty {
   margin: auto;
-  color: #94a3b8;
+  color: #64748b;
   text-align: center;
   padding: 0 20px;
   line-height: 1.5;
 }
 .ss-cart-empty i { font-size: 3.5rem; color: #cbd5e1; display: block; margin-bottom: 8px; }
-.ss-cart-empty-title { font-size: 1.2rem; font-weight: 700; color: #64748b; margin-bottom: 4px; }
+.ss-cart-empty-title { font-size: 1.25rem; font-weight: 700; color: #64748b; margin-bottom: 4px; }
 .ss-cart-items { flex: 1; overflow-y: auto; padding: 0 16px; }
 .ss-cart-item {
   display: flex;
@@ -1237,7 +1238,7 @@ onUnmounted(() => {
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
-.ss-cart-item-price { font-size: 0.85rem; color: #64748b; margin-top: 2px; }
+.ss-cart-item-price { font-size: 0.875rem; color: #64748b; margin-top: 2px; }
 .ss-cart-item-price strong { color: #0f172a; }
 .ss-qty-stepper {
   display: flex;
@@ -1261,7 +1262,7 @@ onUnmounted(() => {
   border: none;
   background: none;
   color: #ef4444;
-  font-size: 1.1rem;
+  font-size: 1.125rem;
   padding: 8px;
 }
 
@@ -1273,7 +1274,7 @@ onUnmounted(() => {
 .ss-cart-total {
   display: flex;
   justify-content: space-between;
-  font-size: 1.3rem;
+  font-size: 1.25rem;
   font-weight: 800;
   color: #0f172a;
   margin-bottom: 14px;
@@ -1289,7 +1290,7 @@ onUnmounted(() => {
   border-radius: 16px;
   background: #0ea5e9;
   color: #fff;
-  font-size: 1.3rem;
+  font-size: 1.25rem;
   font-weight: 800;
   letter-spacing: 0.02em;
 }
@@ -1300,7 +1301,7 @@ onUnmounted(() => {
   border-radius: 10px;
   background: #fef2f2;
   color: #ef4444;
-  font-size: 0.9rem;
+  font-size: 0.875rem;
   font-weight: 600;
 }
 
@@ -1319,7 +1320,7 @@ onUnmounted(() => {
   box-shadow: 0 10px 40px rgba(0, 0, 0, 0.1);
   max-width: 420px;
 }
-.ss-payment-card h2, .ss-success-card h2 { font-size: 1.6rem; font-weight: 800; margin-bottom: 16px; }
+.ss-payment-card h2, .ss-success-card h2 { font-size: 1.5rem; font-weight: 800; margin-bottom: 16px; }
 .ss-payment-amount, .ss-success-amount { font-size: 2rem; font-weight: 800; color: #0ea5e9; margin-bottom: 20px; }
 .ss-qr { width: 220px; height: 220px; margin: 0 auto 16px; }
 .ss-payment-hint { color: #64748b; margin-bottom: 16px; }
@@ -1350,7 +1351,7 @@ onUnmounted(() => {
   background: none;
   color: #64748b;
   font-weight: 700;
-  font-size: 1.05rem;
+  font-size: 1.125rem;
 }
 .ss-back-btn--primary { background: #0ea5e9; color: #fff; border: none; }
 .ss-back-btn--primary:disabled { background: #cbd5e1; cursor: not-allowed; }
@@ -1409,7 +1410,7 @@ onUnmounted(() => {
   text-align: center;
   box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
 }
-.ss-staff-card h2 { font-size: 1.4rem; font-weight: 800; margin-bottom: 6px; }
+.ss-staff-card h2 { font-size: 1.5rem; font-weight: 800; margin-bottom: 6px; }
 .ss-staff-icon { font-size: 2.6rem; color: #f97316; }
 .ss-staff-action { font-weight: 700; color: #0f172a; margin-bottom: 4px; }
 .ss-staff-pin-dots {
@@ -1444,7 +1445,7 @@ onUnmounted(() => {
   justify-content: center;
 }
 .ss-staff-pad button:active:not(:disabled) { background: #e2e8f0; }
-.ss-staff-pad .ss-staff-pad-muted { color: #64748b; font-size: 1.3rem; }
+.ss-staff-pad .ss-staff-pad-muted { color: #64748b; font-size: 1.25rem; }
 .ss-staff-pad .ss-staff-pad-ok { background: #22c55e; color: #fff; }
 .ss-staff-pad .ss-staff-pad-ok:disabled { background: #cbd5e1; }
 

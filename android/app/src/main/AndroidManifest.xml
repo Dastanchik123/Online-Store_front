@@ -24,6 +24,18 @@
 
         </activity>
 
+        <!-- Иконка и канал push-уведомлений, когда приложение свёрнуто
+             (без своей монохромной иконки Android рисует белый квадрат) -->
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_icon"
+            android:resource="@drawable/ic_stat_notify" />
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_color"
+            android:resource="@color/notification_accent" />
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_channel_id"
+            android:value="orders_v2" />
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"
@@ -38,6 +50,16 @@
     <!-- Permissions -->
 
     <uses-permission android:name="android.permission.INTERNET" />
+
+    <!-- Кнопка «Найти меня» в выборе адреса на карте. Разрешение
+         спрашивается только при нажатии на неё -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-feature android:name="android.hardware.location" android:required="false" />
+    <uses-feature android:name="android.hardware.location.gps" android:required="false" />
+
+    <!-- Push-уведомления о статусе заказа: на Android 13+ нужно разрешение -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <!-- Камера (сканер штрихкодов на /tsd) -->
     <uses-permission android:name="android.permission.CAMERA" />

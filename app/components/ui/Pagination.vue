@@ -4,6 +4,7 @@
       <li class="page-item" :class="{ disabled: currentPage <= 1 }">
         <button
           class="page-link"
+          aria-label="Предыдущая страница"
           @click="$emit('page-change', currentPage - 1)"
         >
           <i class="bi bi-chevron-left"></i>
@@ -22,6 +23,7 @@
       <li class="page-item" :class="{ disabled: currentPage >= totalPages }">
         <button
           class="page-link"
+          aria-label="Следующая страница"
           @click="$emit('page-change', currentPage + 1)"
         >
           <i class="bi bi-chevron-right"></i>

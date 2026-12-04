@@ -14,7 +14,18 @@ const isElectron = computed(
   () => typeof window !== "undefined" && !!window.electronAPI,
 );
 
-const availableTemplates = computed(() => {
+// Что печатаем — ценники или этикетки. Тип шаблона закреплён в редакторе
+// этикеток (kind): в списке только шаблоны этого типа, а printLabelBatch
+// дополнительно отказывает при несовпадении.
+const printKind = ref("barcode");
+if (import.meta.client) {
+  printKind.value = localStorage.getItem("label_print_kind") === "price_tag" ? "price_tag" : "barcode";
+}
+watch(printKind, (val) => {
+  if (import.meta.client) localStorage.setItem("label_print_kind", val);
+});
+
+const allTemplates = computed(() => {
   try {
     const parsed = JSON.parse(settings.value?.label_templates_all || "[]");
     return Array.isArray(parsed) ? parsed : [];
@@ -22,9 +33,23 @@ const availableTemplates = computed(() => {
     return [];
   }
 });
-const roleLabel = (role) =>
-  role === "price_tag" ? "Ценник" : role === "barcode" ? "Штрихкод-этикетка" : "без роли";
+const availableTemplates = computed(() =>
+  allTemplates.value.filter((t) => getLabelTemplateKind(t) === printKind.value),
+);
 const selectedTemplateId = ref("");
+// Шаблон по умолчанию: привязанный к принтеру/терминалу (если он нужного
+// типа) → основной шаблон типа → первый шаблон типа.
+const applyDefaultTemplate = async () => {
+  if (!availableTemplates.value.length) {
+    selectedTemplateId.value = "";
+    return;
+  }
+  const resolved = await resolveDefaultTemplateId(selectedPrinter.value, availableTemplates.value);
+  selectedTemplateId.value =
+    resolved ||
+    availableTemplates.value.find((t) => t.role === printKind.value)?.id ||
+    availableTemplates.value[0].id;
+};
 const selectedTemplate = computed(
   () => availableTemplates.value.find((t) => t.id === selectedTemplateId.value) || null,
 );
@@ -60,19 +85,24 @@ watch(
     selectedPrinter.value = activePrinter.value;
     if (isElectron.value) await fetchPrinters();
     if (!Object.keys(settings.value || {}).length) await fetchPublicSettings();
-    if (availableTemplates.value.length && !selectedTemplateId.value) {
-      const resolved = await resolveDefaultTemplateId(selectedPrinter.value, availableTemplates.value);
-      selectedTemplateId.value = resolved || availableTemplates.value[0].id;
+    if (!availableTemplates.value.some((t) => t.id === selectedTemplateId.value)) {
+      await applyDefaultTemplate();
     }
   },
 );
+watch(printKind, applyDefaultTemplate);
 
 const close = () => emit("update:show", false);
 
 const print = async () => {
   if (localItems.value.length === 0) return;
   if (!selectedTemplate.value) {
-    uiStore.addToast("Выберите шаблон этикетки — создайте его в редакторе этикеток", "warning");
+    uiStore.addToast(
+      printKind.value === "price_tag"
+        ? "Нет шаблона ценника — создайте его в редакторе этикеток (тип «Ценник»)"
+        : "Нет шаблона этикетки — создайте его в редакторе этикеток (тип «Этикетка со штрихкодом»)",
+      "warning",
+    );
     return;
   }
   if (selectedPrinter.value) {
@@ -97,12 +127,16 @@ const print = async () => {
         qty: Math.max(1, Number(item.qty) || 1),
       })),
       {
+        type: printKind.value,
         template: selectedTemplate.value,
         printerName: selectedPrinter.value,
         paperMode: paperMode.value,
       },
     );
-    uiStore.addToast(`Отправлено на печать: ${totalLabels.value} этикеток`, "success");
+    uiStore.addToast(
+      `Отправлено на печать: ${totalLabels.value} ${printKind.value === "price_tag" ? "ценников" : "этикеток"}`,
+      "success",
+    );
     close();
   } finally {
     isPrinting.value = false;
@@ -119,7 +153,7 @@ const print = async () => {
     <template v-else>
       <table class="table align-middle mb-4">
         <thead class="bg-light">
-          <tr style="font-size: 0.7rem; color: #64748b; text-transform: uppercase;">
+          <tr style="font-size: 0.75rem; color: #64748b; text-transform: uppercase;">
             <th class="ps-3">Название</th>
             <th width="120">Артикул</th>
             <th width="130">Цена</th>
@@ -147,7 +181,7 @@ const print = async () => {
                   step="0.01"
                   class="form-control border-0 bg-light"
                 />
-                <span class="input-group-text border-0 bg-light" style="font-size: 0.65rem;">сом</span>
+                <span class="input-group-text border-0 bg-light" style="font-size: 0.75rem;">сом</span>
               </div>
             </td>
             <td>
@@ -159,7 +193,7 @@ const print = async () => {
               />
             </td>
             <td class="text-center">
-              <button class="btn btn-sm btn-link text-danger p-1" @click="removeItem(index)">
+              <button aria-label="Убрать" class="btn btn-sm btn-link text-danger p-1" @click="removeItem(index)">
                 <i class="bi bi-x-circle"></i>
               </button>
             </td>
@@ -169,6 +203,28 @@ const print = async () => {
 
       <div class="row g-3">
         <div class="col-md-6">
+          <label class="form-label small fw-bold">Что печатаем</label>
+          <div class="btn-group w-100" role="group">
+            <button
+              type="button"
+              class="btn btn-sm"
+              :class="printKind === 'barcode' ? 'btn-primary' : 'btn-outline-primary'"
+              @click="printKind = 'barcode'"
+            >
+              <i class="bi bi-upc me-1"></i>Этикетки
+            </button>
+            <button
+              type="button"
+              class="btn btn-sm"
+              :class="printKind === 'price_tag' ? 'btn-primary' : 'btn-outline-primary'"
+              @click="printKind = 'price_tag'"
+            >
+              <i class="bi bi-tag me-1"></i>Ценники
+            </button>
+          </div>
+        </div>
+
+        <div class="col-md-6">
           <label class="form-label small fw-bold">Шаблон</label>
           <select
             v-model="selectedTemplateId"
@@ -176,15 +232,15 @@ const print = async () => {
             :disabled="availableTemplates.length === 0"
           >
             <option v-if="availableTemplates.length === 0" value="">
-              Нет шаблонов — создайте в редакторе этикеток
+              {{ printKind === "price_tag" ? "Нет шаблонов ценников" : "Нет шаблонов этикеток" }} — создайте в редакторе этикеток
             </option>
             <option v-for="t in availableTemplates" :key="t.id" :value="t.id">
-              {{ t.name }} · {{ roleLabel(t.role) }} · {{ t.width }}×{{ t.height }} мм
+              {{ t.role === printKind ? "★ " : "" }}{{ t.name }} · {{ t.width }}×{{ t.height }} мм
             </option>
           </select>
         </div>
 
-        <div v-if="selectedTemplate && selectedTemplate.role === 'price_tag'" class="col-md-6">
+        <div v-if="selectedTemplate && printKind === 'price_tag'" class="col-md-6">
           <label class="form-label small fw-bold">Бумага</label>
           <select v-model="paperMode" class="form-select rounded-3">
             <option value="a4">А4 (несколько столбцов, листами)</option>

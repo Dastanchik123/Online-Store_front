@@ -408,7 +408,7 @@ onUnmounted(() => {
                   <tbody>
                     <tr v-for="item in order.items" :key="item.id">
                       <td class="ps-4">
-                        <div class="fw-bold text-dark text-wrap" style="max-width: 200px; font-size: 0.9rem;">{{ item.product_name }}</div>
+                        <div class="fw-bold text-dark text-wrap" style="max-width: 200px; font-size: 0.875rem;">{{ item.product_name }}</div>
                         <small class="text-muted d-block x-small">Цена: {{ formatPrice(item.price) }} сом</small>
                       </td>
                       <td class="text-center">{{ item.quantity }}</td>

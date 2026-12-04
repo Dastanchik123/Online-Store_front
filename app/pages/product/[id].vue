@@ -62,12 +62,13 @@ const loadRelated = async (p) => {
       per_page: 15,
     });
 
-    // Логика подбора: исключаем текущий товар и выбираем 4 случайных
+    // Логика подбора: исключаем текущий товар и берём 4 подряд, начиная с позиции,
+    // зависящей от id товара. Без Math.random(): сервер и браузер должны выбрать
+    // одно и то же, иначе гидратация расходится; у разных товаров набор разный.
     const otherProducts = related.data.filter((item) => item.id !== p.id);
+    const start = otherProducts.length ? Number(p.id) % otherProducts.length : 0;
 
-    relatedProducts.value = otherProducts
-      .sort(() => Math.random() - 0.5)
-      .slice(0, 4);
+    relatedProducts.value = [...otherProducts.slice(start), ...otherProducts.slice(0, start)].slice(0, 4);
   } catch (e) {
     // похожие товары необязательны для страницы — сбой не должен её ронять
   }
@@ -104,6 +105,16 @@ const currentDisplayImage = computed(() => {
 });
 
 const failedImages = reactive({});
+
+// При SSR фото часто успевает загрузиться до гидратации — @load тогда не придёт,
+// и картинка осталась бы прозрачной (img-loading). Проверяем уже загруженные.
+const fixLoadedImages = () => {
+  document.querySelectorAll(".gallery-wrapper img.img-loading:not(.is-loaded)").forEach((img) => {
+    if (img.complete && img.naturalWidth > 0) img.classList.add("is-loaded");
+  });
+};
+onMounted(() => nextTick(fixLoadedImages));
+watch(currentDisplayImage, () => nextTick(fixLoadedImages));
 
 const setActiveImage = (index) => {
   activeImageIndex.value = index;
@@ -264,8 +275,9 @@ const whatsappLink = computed(() => {
                 <button 
                   v-if="allImages.length > 1" 
                   @click="prevImage" 
+                  aria-label="Предыдущее фото"
                   class="btn btn-light position-absolute start-0 top-50 translate-middle-y ms-2 ms-md-3 rounded-circle shadow-sm d-flex align-items-center justify-content-center" 
-                  style="width: 38px; height: 38px; z-index: 10; opacity: 0.85;"
+                  style="width: 44px; height: 44px; z-index: 10; opacity: 0.85;"
                 >
                   <i class="bi bi-chevron-left"></i>
                 </button>
@@ -292,8 +304,9 @@ const whatsappLink = computed(() => {
                 <button 
                   v-if="allImages.length > 1" 
                   @click="nextImage" 
+                  aria-label="Следующее фото"
                   class="btn btn-light position-absolute end-0 top-50 translate-middle-y me-2 me-md-3 rounded-circle shadow-sm d-flex align-items-center justify-content-center" 
-                  style="width: 38px; height: 38px; z-index: 10; opacity: 0.85;"
+                  style="width: 44px; height: 44px; z-index: 10; opacity: 0.85;"
                 >
                   <i class="bi bi-chevron-right"></i>
                 </button>
@@ -355,9 +368,9 @@ const whatsappLink = computed(() => {
               <div class="d-flex align-items-center gap-2 mb-2">
                 <label class="small text-muted fw-semibold mb-0">Кол-во:</label>
                 <div class="qty-control d-flex align-items-center rounded-pill border bg-light" style="padding: 2px;">
-                  <button class="btn btn-qty rounded-circle" @click="quantity > 1 ? quantity-- : null" :disabled="quantity <= 1">−</button>
-                  <input type="number" v-model.number="quantity" class="qty-input" readonly />
-                  <button class="btn btn-qty rounded-circle" @click="quantity < maxQty ? quantity++ : null" :disabled="quantity >= maxQty">+</button>
+                  <button class="btn btn-qty rounded-circle" type="button" aria-label="Уменьшить количество" @click="quantity > 1 ? quantity-- : null" :disabled="quantity <= 1">−</button>
+                  <input type="number" v-model.number="quantity" class="qty-input" aria-label="Количество" readonly />
+                  <button class="btn btn-qty rounded-circle" type="button" aria-label="Увеличить количество" @click="quantity < maxQty ? quantity++ : null" :disabled="quantity >= maxQty">+</button>
                 </div>
               </div>
 
@@ -485,7 +498,7 @@ const whatsappLink = computed(() => {
         @touchstart="handleTouchStart"
         @touchend="handleTouchEnd"
       >
-        <button class="lightbox-close" @click="closeLightbox">
+        <button class="lightbox-close" aria-label="Закрыть" @click="closeLightbox">
           <i class="bi bi-x-lg"></i>
         </button>
 
@@ -528,7 +541,7 @@ const whatsappLink = computed(() => {
 /* Премиальная навигация */
 .breadcrumb-premium {
   gap: 6px;
-  font-size: 0.82rem;
+  font-size: 0.875rem;
   color: #64748b;
   flex-wrap: wrap;
 }
@@ -538,6 +551,9 @@ const whatsappLink = computed(() => {
   color: #cbd5e1;
 }
 .breadcrumb-premium a {
+  display: inline-block;
+  padding: 13px 0;
+  margin: -13px 0;
   text-decoration: none;
   color: inherit;
   transition: color 0.2s;
@@ -592,7 +608,7 @@ const whatsappLink = computed(() => {
 .text-primary { color: var(--bs-primary) !important; }
 
 .product-title {
-  font-size: 1.6rem;
+  font-size: 1.5rem;
   line-height: 1.25;
 }
 .product-price {
@@ -604,7 +620,7 @@ const whatsappLink = computed(() => {
   .product-price { font-size: 2rem; }
 }
 
-.stock-indicator { font-size: 0.9rem; }
+.stock-indicator { font-size: 0.875rem; }
 .pulse-dot {
   width: 8px;
   height: 8px;
@@ -624,8 +640,8 @@ const whatsappLink = computed(() => {
   background: #f8fafc;
 }
 .btn-qty {
-  width: 36px;
-  height: 36px;
+  width: 44px;
+  height: 44px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -633,7 +649,7 @@ const whatsappLink = computed(() => {
   background: white;
   color: #1e293b;
   font-weight: bold;
-  transition: all 0.2s;
+  transition: 0.2s; transition-property: background, background-color, border-color, box-shadow, color, opacity, transform;
 }
 .btn-qty:hover:not(:disabled) {
   background: #e2e8f0;
@@ -692,7 +708,7 @@ const whatsappLink = computed(() => {
 }
 
 .section-title {
-  font-size: 1.35rem;
+  font-size: 1.25rem;
   color: #1e293b;
 }
 
@@ -737,7 +753,7 @@ const whatsappLink = computed(() => {
   border: 2px solid rgba(255,255,255,0.3);
   background: rgba(255,255,255,0.1);
   color: white;
-  font-size: 1.1rem;
+  font-size: 1.125rem;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -756,7 +772,7 @@ const whatsappLink = computed(() => {
   border: 2px solid rgba(255,255,255,0.3);
   background: rgba(255,255,255,0.1);
   color: white;
-  font-size: 1.3rem;
+  font-size: 1.25rem;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -773,7 +789,7 @@ const whatsappLink = computed(() => {
   left: 50%;
   transform: translateX(-50%);
   color: rgba(255,255,255,0.7);
-  font-size: 0.9rem;
+  font-size: 0.875rem;
   font-weight: 600;
   background: rgba(255,255,255,0.1);
   padding: 5px 16px;

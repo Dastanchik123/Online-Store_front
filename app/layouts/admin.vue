@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { ref } from "vue";
+import { computed, ref, watch } from "vue";
+const route = useRoute();
 const authStore = useAuthStore();
 const config = useRuntimeConfig();
 const { settings, fetchPublicSettings } = useSettings();
@@ -15,6 +16,139 @@ const closeSidebar = () => {
 };
 
 let adminOrdersSubscribed = false;
+
+type MenuItem = { to: string; icon: string; label: string; show: boolean };
+type MenuGroup = {
+  id: string;
+  title: string;
+  short: string; // подпись под значком в узкой полосе
+  icon: string;
+  items: MenuItem[];
+};
+
+const can = (permission: string) => authStore.hasPermission(permission);
+
+// Всегда на виду: самое частое + уведомления со счётчиком
+const pinnedItems = computed<MenuItem[]>(() =>
+  [
+    { to: "/admin", icon: "bi-speedometer2", label: "Дашборд", show: authStore.isAdmin },
+    { to: "/cashier", icon: "bi-wallet2", label: "Касса", show: can("cashier.access") },
+    { to: "/admin/alerts", icon: "bi-bell", label: "Уведомления", show: can("alerts.manage") },
+  ].filter((item) => item.show),
+);
+
+// Разделы: значки слева, страницы выбранного раздела — в панели рядом
+const menuGroups = computed<MenuGroup[]>(() =>
+  [
+    {
+      id: "sales",
+      title: "Продажи",
+      short: "Продажи",
+      icon: "bi-cart3",
+      items: [
+        { to: "/admin/orders", icon: "bi-cart-check", label: "Заказы", show: can("orders.view") },
+        { to: "/admin/order-queue", icon: "bi-list-check", label: "Очередь заказов", show: can("orders.edit") },
+        { to: "/admin/pos-sales", icon: "bi-shop", label: "Продажи кассы", show: can("pos.access") },
+        { to: "/admin/shifts", icon: "bi-clock-history", label: "Кассовые смены", show: can("shifts.view") },
+        { to: "/admin/pos-events", icon: "bi-journal-text", label: "Журнал кассы", show: authStore.isAdmin },
+        { to: "/admin/self-service-sales", icon: "bi-qr-code", label: "Касса самообслуживания", show: can("orders.view") },
+      ],
+    },
+    {
+      id: "catalog",
+      title: "Товары",
+      short: "Товары",
+      icon: "bi-box-seam",
+      items: [
+        { to: "/admin/products", icon: "bi-box", label: "Товары", show: can("products.view") },
+        { to: "/admin/categories", icon: "bi-grid", label: "Категории", show: can("categories.manage") },
+        { to: "/admin/print-labels", icon: "bi-tag", label: "Печать этикеток", show: can("products.view") || can("labels.print_weighted") },
+      ],
+    },
+    {
+      id: "stock",
+      title: "Склад",
+      short: "Склад",
+      icon: "bi-layers",
+      items: [
+        { to: "/purchaser", icon: "bi-briefcase", label: "Панель Закупщика", show: can("purchaser.access") },
+        { to: "/admin/stock", icon: "bi-layers", label: "Остатки товаров", show: can("inventory.manage") },
+        { to: "/admin/purchases", icon: "bi-truck", label: "Закупки (Приём)", show: can("purchases.manage") },
+        { to: "/admin/supplier-returns", icon: "bi-arrow-return-left", label: "Возврат поставщику", show: can("supplier_returns.manage") },
+        { to: "/admin/inventory", icon: "bi-arrow-left-right", label: "Инвентаризация", show: can("inventory.manage") },
+        { to: "/admin/stock-documents", icon: "bi-file-earmark-text", label: "Оприходования и списания", show: can("inventory.manage") },
+        { to: "/admin/suppliers", icon: "bi-people", label: "Поставщики", show: can("suppliers.manage") },
+      ],
+    },
+    {
+      id: "marketing",
+      title: "Маркетинг",
+      short: "Маркетинг",
+      icon: "bi-megaphone",
+      items: [
+        { to: "/admin/coupons", icon: "bi-tag", label: "Купоны / Акции", show: can("marketing.manage") },
+        { to: "/admin/banners", icon: "bi-images", label: "Баннеры", show: can("marketing.manage") },
+        { to: "/admin/hot-products", icon: "bi-fire", label: settings.value.pos_hot_products_title || "Горячие товары", show: can("products.edit") },
+        { to: "/admin/blog", icon: "bi-journal-text", label: "Блог / Новости", show: can("blog.manage") },
+      ],
+    },
+    {
+      id: "finance",
+      title: "Финансы и аналитика",
+      short: "Финансы",
+      icon: "bi-bar-chart-line",
+      items: [
+        { to: "/admin/analytics", icon: "bi-bar-chart-line", label: "Отчеты", show: authStore.isAdmin },
+        { to: "/admin/sales-ranking", icon: "bi-trophy", label: "Рейтинг продаж", show: can("reports.view") },
+        { to: "/admin/finances", icon: "bi-cash", label: "Расходы / Финансы", show: can("finances.view") },
+        { to: "/admin/debts", icon: "bi-person-exclamation", label: "Долги клиентов", show: can("debts.view") },
+      ],
+    },
+    {
+      id: "system",
+      title: "Система",
+      short: "Система",
+      icon: "bi-gear",
+      items: [
+        { to: "/admin/settings", icon: "bi-sliders", label: "Настройки", show: authStore.isAdmin },
+        { to: "/admin/self-service-terminals", icon: "bi-tablet", label: "Кассы самообслуживания", show: authStore.isAdmin },
+        { to: "/admin/permissions", icon: "bi-shield-lock", label: "Права доступа", show: authStore.isAdmin },
+        { to: "/admin/users", icon: "bi-person-gear", label: "Пользователи", show: authStore.isAdmin },
+      ],
+    },
+  ]
+    .map((group) => ({ ...group, items: group.items.filter((item) => item.show) }))
+    .filter((group) => group.items.length > 0),
+);
+
+// Раздел, в котором находится текущая страница
+const activeGroupId = computed(
+  () =>
+    menuGroups.value.find((group) =>
+      group.items.some(
+        (item) => route.path === item.to || route.path.startsWith(`${item.to}/`),
+      ),
+    )?.id ?? null,
+);
+
+// Открытые разделы аккордеона
+const openGroupIds = ref<string[]>([]);
+
+const isGroupOpen = (id: string) => openGroupIds.value.includes(id);
+
+// Открыт только один раздел: нажатие на другой закрывает текущий
+const toggleGroup = (id: string) => {
+  openGroupIds.value = isGroupOpen(id) ? [] : [id];
+};
+
+// Переход на другую страницу раскрывает её раздел
+watch(
+  activeGroupId,
+  (id) => {
+    if (id) openGroupIds.value = [id];
+  },
+  { immediate: true },
+);
 
 // Счётчик открытых алертов (возврат лишней оплаты, минус по остатку...)
 const openAlerts = ref(0);
@@ -65,7 +199,7 @@ onUnmounted(() => {
         class="mobile-header d-lg-none d-flex align-items-center justify-content-between px-4 py-3 bg-white shadow-sm"
       >
         <div class="d-flex align-items-center">
-          <button
+          <button aria-label="Открыть меню"
             class="btn btn-link text-dark p-0 me-3"
             @click="toggleSidebar"
           >
@@ -98,230 +232,86 @@ onUnmounted(() => {
         @click="closeSidebar"
       ></div>
 
-      <aside class="sidebar" :class="{ open: isSidebarOpen }">
-        <div
-          class="sidebar-header mb-4 d-flex justify-content-between align-items-start"
-        >
-          <div>
-            <h3 class="fw-bold mb-0">
-              <span class="text-primary">My</span>Shop
-            </h3>
-            <small class="opacity-50 text-white">Панель управления</small>
+      <div class="admin-body">
+        <aside class="sidebar" :class="{ open: isSidebarOpen }">
+          <div
+            class="sidebar-header d-flex justify-content-between align-items-start"
+          >
+            <div>
+              <h3 class="fw-bold mb-0">
+                <span class="text-primary">My</span>Shop
+              </h3>
+              <small class="opacity-50 text-white">Панель управления</small>
+            </div>
+            <button aria-label="Закрыть"
+              class="btn btn-link text-white d-lg-none p-0 opacity-50"
+              @click="closeSidebar"
+            >
+              <i class="bi bi-x-lg fs-4"></i>
+            </button>
           </div>
-          <button
-            class="btn btn-link text-white d-lg-none p-0 opacity-50"
-            @click="closeSidebar"
-          >
-            <i class="bi bi-x-lg fs-4"></i>
-          </button>
-        </div>
 
-        <div class="nav-section mb-3">
-          <div class="section-title">ОСНОВНОЕ</div>
-          <NuxtLink to="/admin" v-if="authStore.isAdmin" @click="closeSidebar"
-            ><i class="bi bi-speedometer2 me-2"></i>Дашборд</NuxtLink
-          >
-          <NuxtLink
-            to="/purchaser"
-            v-if="authStore.hasPermission('purchaser.access')"
-            @click="closeSidebar"
-            ><i class="bi bi-briefcase me-2"></i>Панель Закупщика</NuxtLink
-          >
-          <NuxtLink
-            to="/cashier"
-            v-if="authStore.hasPermission('cashier.access')"
-            @click="closeSidebar"
-            ><i class="bi bi-wallet2 me-2"></i>Касса</NuxtLink
-          >
-          <NuxtLink
-            to="/admin/pos-sales"
-            v-if="authStore.hasPermission('pos.access')"
-            @click="closeSidebar"
-            ><i class="bi bi-shop me-2"></i>Продажи кассы</NuxtLink
-          >
-          <NuxtLink
-            to="/admin/self-service-sales"
-            v-if="authStore.hasPermission('orders.view')"
-            @click="closeSidebar"
-            ><i class="bi bi-qr-code me-2"></i>Касса самообслуживания</NuxtLink
-          >
-          <NuxtLink
-            to="/admin/orders"
-            v-if="authStore.hasPermission('orders.view')"
-            @click="closeSidebar"
-            ><i class="bi bi-cart-check me-2"></i>Заказы</NuxtLink
-          >
-          <NuxtLink
-            to="/admin/alerts"
-            v-if="authStore.hasPermission('alerts.manage')"
-            @click="closeSidebar"
-            ><i class="bi bi-bell me-2"></i>Уведомления
-            <span v-if="openAlerts > 0" class="badge bg-danger rounded-pill ms-1">{{
-              openAlerts
-            }}</span></NuxtLink
-          >
-          <NuxtLink
-            to="/admin/products"
-            v-if="authStore.hasPermission('products.view')"
-            @click="closeSidebar"
-            ><i class="bi bi-box me-2"></i>Товары</NuxtLink
-          >
-          <NuxtLink
-            to="/admin/categories"
-            v-if="authStore.hasPermission('categories.manage')"
-            @click="closeSidebar"
-            ><i class="bi bi-grid me-2"></i>Категории</NuxtLink
-          >
-          <NuxtLink
-            to="/admin/print-labels"
-            v-if="authStore.hasPermission('products.view')"
-            @click="closeSidebar"
-            ><i class="bi bi-tag me-2"></i>Печать этикеток</NuxtLink
-          >
-        </div>
+          <nav class="panel-nav">
+            <NuxtLink
+              v-for="item in pinnedItems"
+              :key="item.to"
+              :to="item.to"
+              class="panel-link"
+              @click="closeSidebar"
+              ><i class="bi me-2" :class="item.icon"></i>{{ item.label }}
+              <span
+                v-if="item.to === '/admin/alerts' && openAlerts > 0"
+                class="badge bg-danger rounded-pill ms-1"
+                >{{ openAlerts }}</span
+              ></NuxtLink
+            >
 
-        <div
-          class="nav-section mb-3"
-          v-if="
-            authStore.hasPermission('purchases.manage') ||
-            authStore.hasPermission('inventory.manage') ||
-            authStore.hasPermission('suppliers.manage') ||
-            authStore.hasPermission('supplier_returns.manage')
-          "
-        >
-          <div class="section-title">СКЛАД</div>
-          <NuxtLink
-            to="/admin/stock"
-            v-if="authStore.hasPermission('inventory.manage')"
-            @click="closeSidebar"
-            ><i class="bi bi-layers me-2"></i>Остатки товаров</NuxtLink
-          >
-          <NuxtLink
-            to="/admin/purchases"
-            v-if="authStore.hasPermission('purchases.manage')"
-            @click="closeSidebar"
-            ><i class="bi bi-truck me-2"></i>Закупки (Приём)</NuxtLink
-          >
-          <NuxtLink
-            to="/admin/supplier-returns"
-            v-if="authStore.hasPermission('supplier_returns.manage')"
-            @click="closeSidebar"
-            ><i class="bi bi-arrow-return-left me-2"></i>Возврат поставщику</NuxtLink
-          >
-          <NuxtLink
-            to="/admin/inventory"
-            v-if="authStore.hasPermission('inventory.manage')"
-            @click="closeSidebar"
-            ><i class="bi bi-arrow-left-right me-2"></i>Инвентаризация</NuxtLink
-          >
-          <NuxtLink
-            to="/admin/suppliers"
-            v-if="authStore.hasPermission('suppliers.manage')"
-            @click="closeSidebar"
-            ><i class="bi bi-people me-2"></i>Поставщики</NuxtLink
-          >
-        </div>
+            <div
+              v-for="group in menuGroups"
+              :key="group.id"
+              class="accordion-group"
+            >
+              <button
+                type="button"
+                class="accordion-head"
+                :class="{
+                  open: isGroupOpen(group.id),
+                  current: activeGroupId === group.id,
+                }"
+                :aria-expanded="isGroupOpen(group.id)"
+                @click="toggleGroup(group.id)"
+              >
+                <i class="bi" :class="group.icon"></i>
+                <span class="accordion-title">{{ group.title }}</span>
+                <i
+                  class="bi bi-chevron-down accordion-chevron"
+                  aria-hidden="true"
+                ></i>
+              </button>
 
-        <div
-          class="nav-section mb-3"
-          v-if="
-            authStore.hasPermission('marketing.manage') ||
-            authStore.hasPermission('blog.manage') ||
-            authStore.hasPermission('products.edit')
-          "
-        >
-          <div class="section-title">МАРКЕТИНГ</div>
-          <NuxtLink
-            to="/admin/coupons"
-            v-if="authStore.hasPermission('marketing.manage')"
-            @click="closeSidebar"
-            ><i class="bi bi-tag me-2"></i>Купоны / Акции</NuxtLink
-          >
-          <NuxtLink
-            to="/admin/banners"
-            v-if="authStore.hasPermission('marketing.manage')"
-            @click="closeSidebar"
-            ><i class="bi bi-images me-2"></i>Баннеры</NuxtLink
-          >
-          <NuxtLink
-            to="/admin/hot-products"
-            v-if="authStore.hasPermission('products.edit')"
-            @click="closeSidebar"
-            ><i class="bi bi-fire me-2"></i
-            >{{ settings.pos_hot_products_title || "Горячие товары" }}</NuxtLink
-          >
-          <NuxtLink
-            to="/admin/blog"
-            v-if="authStore.hasPermission('blog.manage')"
-            @click="closeSidebar"
-            ><i class="bi bi-journal-text me-2"></i>Блог / Новости</NuxtLink
-          >
-        </div>
+              <div v-if="isGroupOpen(group.id)" class="accordion-items">
+                <NuxtLink
+                  v-for="item in group.items"
+                  :key="item.to"
+                  :to="item.to"
+                  class="panel-link"
+                  @click="closeSidebar"
+                  ><i class="bi me-2" :class="item.icon"></i
+                  >{{ item.label }}</NuxtLink
+                >
+              </div>
+            </div>
 
-        <div
-          class="nav-section mb-3"
-          v-if="
-            authStore.hasPermission('reports.view') ||
-            authStore.hasPermission('debts.view')
-          "
-        >
-          <div class="section-title">ФИНАНСЫ И АНАЛИТИКА</div>
-          <NuxtLink
-            to="/admin/analytics"
-            v-if="authStore.isAdmin"
-            @click="closeSidebar"
-            ><i class="bi bi-bar-chart-line me-2"></i>Отчеты</NuxtLink
-          >
-          <NuxtLink
-            to="/admin/finances"
-            v-if="authStore.isAdmin"
-            @click="closeSidebar"
-            ><i class="bi bi-cash me-2"></i>Расходы / Финансы</NuxtLink
-          >
-          <NuxtLink
-            to="/admin/debts"
-            v-if="authStore.hasPermission('debts.view')"
-            @click="closeSidebar"
-            ><i class="bi bi-person-exclamation me-2"></i>Долги
-            клиентов</NuxtLink
-          >
-        </div>
+            <NuxtLink to="/" class="panel-link site-link" @click="closeSidebar">
+              <i class="bi me-2 bi-shop"></i>На сайт
+            </NuxtLink>
+          </nav>
+        </aside>
 
-        <div class="nav-section">
-          <div class="section-title">СИСТЕМА</div>
-          <NuxtLink
-            to="/admin/settings"
-            v-if="authStore.isAdmin"
-            @click="closeSidebar"
-            ><i class="bi bi-sliders me-2"></i>Настройки</NuxtLink
-          >
-          <NuxtLink
-            to="/admin/self-service-terminals"
-            v-if="authStore.isAdmin"
-            @click="closeSidebar"
-            ><i class="bi bi-tablet me-2"></i>Кассы самообслуживания</NuxtLink
-          >
-          <NuxtLink
-            to="/admin/permissions"
-            v-if="authStore.isAdmin"
-            @click="closeSidebar"
-            ><i class="bi bi-shield-lock me-2"></i>Права доступа</NuxtLink
-          >
-          <NuxtLink
-            to="/admin/users"
-            v-if="authStore.isAdmin"
-            @click="closeSidebar"
-            ><i class="bi bi-person-gear me-2"></i>Пользователи</NuxtLink
-          >
-          <NuxtLink to="/" class="mt-4" @click="closeSidebar"
-            ><i class="bi bi-shop me-2"></i>На сайт</NuxtLink
-          >
-        </div>
-      </aside>
-
-      <main class="content">
-        <slot />
-      </main>
+        <main class="content">
+          <slot />
+        </main>
+      </div>
       <UiToastContainer />
       <UiConfirmModal />
     </div>
@@ -345,16 +335,73 @@ onUnmounted(() => {
 <style scoped>
 .admin-layout {
   display: flex;
+  flex-direction: column;
   height: 100vh;
   height: 100dvh;
   overflow: hidden;
   background-color: #f8fafc;
 }
 
-@media (max-width: 991px) {
-  .admin-layout {
-    flex-direction: column;
-  }
+.admin-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+
+/* Аккордеон разделов */
+.accordion-group {
+  margin-bottom: 4px;
+}
+.accordion-head {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 2px 0;
+  padding: 0.55rem 0.75rem;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.6);
+  font-size: 1rem;
+  font-weight: 600;
+  text-align: left;
+  transition: color 0.2s, background-color 0.2s;
+}
+.accordion-head > i:first-child {
+  font-size: 1.125rem;
+}
+.accordion-head:hover {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.06);
+}
+.accordion-head.current {
+  color: #60a5fa;
+}
+.accordion-head.open {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.08);
+}
+.accordion-title {
+  flex: 1;
+  min-width: 0;
+}
+.accordion-chevron {
+  font-size: 0.875rem;
+  opacity: 0.6;
+  transition: transform 0.25s ease;
+}
+.accordion-head.open .accordion-chevron {
+  transform: rotate(180deg);
+}
+.accordion-items {
+  padding: 2px 0 6px 14px;
+}
+.site-link {
+  margin-top: 12px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  padding-top: 0.75rem;
+  border-radius: 14px 0 0 14px;
 }
 
 .mobile-header {
@@ -364,25 +411,30 @@ onUnmounted(() => {
   padding-top: calc(1rem + env(safe-area-inset-top, 0px)) !important;
 }
 
+/* Левая колонка: пункты выбранного раздела */
 .sidebar {
-  width: 232px;
+  width: 260px;
   height: 100%;
+  display: flex;
+  flex-direction: column;
   color: #fff;
-  padding: 24px 0 24px 18px;
   background: linear-gradient(180deg, #0f172a 0%, #1e293b 100%);
   box-shadow: 10px 0 30px rgba(0, 0, 0, 0.05);
   flex-shrink: 0;
-  overflow-y: auto;
   z-index: 1200;
+  padding: 20px 0 12px;
   transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1);
 }
-
-.sidebar::-webkit-scrollbar {
-  display: none;
-}
-.sidebar {
-  -ms-overflow-style: none;
+/* Прокрутка появится только на очень низком экране */
+.panel-nav {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding-left: 12px;
   scrollbar-width: none;
+}
+.panel-nav::-webkit-scrollbar {
+  display: none;
 }
 
 .sidebar-overlay {
@@ -404,62 +456,65 @@ onUnmounted(() => {
 }
 
 .sidebar-header {
-  padding-right: 18px;
-  margin-bottom: 2rem !important;
+  flex-shrink: 0;
+  padding: 0 14px 0 24px;
+  margin-bottom: 1rem;
 }
 
 .sidebar-header h3 {
   letter-spacing: -0.5px;
-  font-size: 1.4rem;
+  font-size: 1.5rem;
 }
 
 .section-title {
-  font-size: 0.6rem;
+  text-transform: uppercase;
+  font-size: 0.75rem;
   font-weight: 800;
-  color: rgba(255, 255, 255, 0.25);
-  letter-spacing: 1.5px;
-  padding: 0 1rem;
-  margin-bottom: 0.6rem;
-  margin-top: 1.1rem;
+  color: rgba(255, 255, 255, 0.4);
+  letter-spacing: 1.2px;
+  margin: 12px 12px 6px 0;
+  padding: 14px 12px 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
 }
 
-.sidebar a {
+.panel-link {
   display: flex;
   align-items: center;
-  margin: 3px 0;
-  color: rgba(255, 255, 255, 0.5);
+  margin: 2px 0;
+  color: rgba(255, 255, 255, 0.6);
   text-decoration: none;
   border-radius: 14px 0 0 14px;
-  padding: 0.6rem 1.1rem;
-  font-size:0.92rem;
+  padding: 0.5rem 0.75rem;
+  font-size: 0.875rem;
   font-weight: 500;
-  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+  line-height: 1.3;
+  transition: 0.3s cubic-bezier(0.4, 0, 0.2, 1); transition-property: background, background-color, border-color, box-shadow, color, opacity, transform;
 }
 
-.sidebar a i {
+.panel-link i {
   font-size: 1rem;
   opacity: 0.7;
   transition: transform 0.3s;
 }
 
-.sidebar a:hover {
+.panel-link:hover {
   color: #fff;
   background: rgba(255, 255, 255, 0.03);
 }
 
-.sidebar a:hover i {
+.panel-link:hover i {
   transform: translateX(3px);
   opacity: 1;
 }
 
-.sidebar a.router-link-active {
+.panel-link.router-link-active {
   color: #3b82f6;
   background-color: #f8fafc;
   font-weight: 700;
   box-shadow: -4px 0 0 #3b82f6;
 }
 
-.sidebar a.router-link-active i {
+.panel-link.router-link-active i {
   color: #3b82f6;
   opacity: 1;
 }

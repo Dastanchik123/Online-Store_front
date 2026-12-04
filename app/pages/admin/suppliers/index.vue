@@ -663,7 +663,7 @@ onMounted(loadSuppliers);
 .supplier-avatar.sm {
   width: 28px;
   height: 28px;
-  font-size: 0.85rem;
+  font-size: 0.875rem;
   border-radius: 8px;
   border: 0;
   box-shadow: none;
@@ -689,7 +689,7 @@ onMounted(loadSuppliers);
   font-weight: 700;
   padding: 0.7rem 1.5rem;
   border: none;
-  transition: all 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+  transition: 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275); transition-property: background, background-color, border-color, box-shadow, color, opacity, transform;
 }
 
 .btn-add-supplier:hover {
@@ -708,7 +708,7 @@ onMounted(loadSuppliers);
   align-items: center;
   justify-content: center;
   font-weight: 800;
-  font-size: 1.2rem;
+  font-size: 1.25rem;
   border: 2px solid #fff;
   box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
 }
@@ -743,7 +743,7 @@ thead th {
   align-items: center;
   justify-content: center;
   border: none;
-  transition: all 0.2s;
+  transition: 0.2s; transition-property: background, background-color, border-color, box-shadow, color, opacity, transform;
 }
 
 .btn-action-pay {

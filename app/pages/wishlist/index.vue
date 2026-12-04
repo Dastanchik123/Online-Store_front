@@ -67,6 +67,7 @@ const removeFromWishlist = async (id) => {
             </div>
             <button
               @click="removeFromWishlist(item.product_id)"
+              aria-label="Убрать из избранного"
               class="btn btn-light rounded-circle position-absolute top-0 end-0 m-3 shadow-sm border-0"
             >
               <i class="bi bi-heart-fill text-danger"></i>

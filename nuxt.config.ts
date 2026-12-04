@@ -23,10 +23,13 @@ const SITE_URL = process.env.NUXT_PUBLIC_SITE_URL || "https://kurulush-store.fly
 // routes) код выполняется в чистом Node без browser origin — относительный
 // путь для fetch() там не резолвится (и раньше это тихо роняло сборочные
 // запросы в try/catch, sitemap собирался пустым). Для сборочных запросов
-// всегда нужен абсолютный адрес API.
-const BUILD_API_BASE = process.env.NUXT_PUBLIC_API_BASE?.startsWith("http")
-  ? process.env.NUXT_PUBLIC_API_BASE
-  : "https://kurulush-store.fly.dev/api";
+// всегда нужен абсолютный адрес API. NUXT_BUILD_API_BASE — явный адрес для
+// сборки (например, локальный бэкенд http://127.0.0.1:8000/api), чтобы
+// пре-рендер брал данные не с прода.
+const BUILD_API_BASE = process.env.NUXT_BUILD_API_BASE
+  || (process.env.NUXT_PUBLIC_API_BASE?.startsWith("http")
+    ? process.env.NUXT_PUBLIC_API_BASE
+    : "https://kurulush-store.fly.dev/api");
 
 // SEO (sitemap/robots) нужен для публичной витрины — и SSR/vercel-таргета,
 // и статической laravel-сборки (это и есть реальный прод, см. SITE_URL
@@ -224,19 +227,30 @@ export default defineNuxtConfig({
       // Домен самой витрины (для canonical/og:url в useSeo.ts) — НЕ домен
       // API. См. комментарий у SITE_URL выше.
       siteUrl: SITE_URL,
+      // Картинки карты в выборе адреса (components/map/AddressPicker.vue).
+      // Публичный сервер OSM — для небольшой нагрузки; другой провайдер —
+      // через NUXT_PUBLIC_MAP_TILE_URL
+      mapTileUrl: "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+      // Push в мобильном приложении. Включает scripts/build-mobile.mjs, только
+      // если есть android/app/google-services.json: без конфигурации Firebase
+      // вызов регистрации push на Android роняет приложение.
+      pushEnabled: false,
     },
   },
 
   css: [
     "bootstrap/dist/css/bootstrap.min.css",
     "bootstrap-icons/font/bootstrap-icons.css",
+    "~/assets/css/tokens.css",
     "~/assets/css/main.css",
     "~/assets/css/admin.css",
   ],
 
   vite: {
     optimizeDeps: {
-      include: ["bootstrap/dist/js/bootstrap.bundle.min.js"],
+      // leaflet грузится только при открытии карты — без этой строки `nuxt dev`
+      // находил бы его на лету и первый раз отдавал «Outdated Optimize Dep»
+      include: ["bootstrap/dist/js/bootstrap.bundle.min.js", "leaflet"],
     },
     // Только для `nuxt dev`: открыть фронт с телефона через cloudflared
     // quick tunnel (проверка QR на чеке). Без этого Vite отвечает 403 на

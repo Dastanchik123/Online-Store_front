@@ -506,7 +506,7 @@ onMounted(async () => {
                     />
                     <div class="min-w-0 flex-grow-1">
                       <div class="fw-bold small text-truncate">{{ p.name }}</div>
-                      <div class="text-muted" style="font-size: 0.72rem;">
+                      <div class="text-muted" style="font-size: 0.75rem;">
                         <span class="font-monospace">{{ p.sku || "—" }}</span> · {{ formatPrice(p.price) }}
                       </div>
                     </div>
@@ -569,7 +569,7 @@ onMounted(async () => {
                   </div>
                   <div class="min-w-0 flex-grow-1">
                     <div class="fw-bold small text-truncate" :title="p.name">{{ p.name }}</div>
-                    <div class="text-muted text-truncate" style="font-size: 0.72rem;">
+                    <div class="text-muted text-truncate" style="font-size: 0.75rem;">
                       <span class="font-monospace">{{ p.sku || "—" }}</span> · {{ formatPrice(p.sale_price || p.price) }}
                     </div>
                   </div>
@@ -637,7 +637,7 @@ onMounted(async () => {
   border-radius: 50%;
   background: #0ea5e9;
   color: #fff;
-  font-size: 0.72rem;
+  font-size: 0.75rem;
   font-weight: 800;
   display: inline-flex;
   align-items: center;
@@ -684,13 +684,13 @@ onMounted(async () => {
   flex: 1;
   min-width: 0;
   font-weight: 700;
-  font-size: 0.88rem;
+  font-size: 0.875rem;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 .group-count {
-  font-size: 0.72rem;
+  font-size: 0.75rem;
   font-weight: 700;
   color: #64748b;
   background: #fff;
@@ -831,7 +831,7 @@ onMounted(async () => {
   text-align: center;
   font-weight: 800;
   color: #0ea5e9;
-  font-size: 0.85rem;
+  font-size: 0.875rem;
   flex-shrink: 0;
 }
 .hot-thumb {
@@ -861,7 +861,7 @@ onMounted(async () => {
 .move-select {
   width: 130px;
   border-radius: 8px;
-  font-size: 0.78rem;
+  font-size: 0.75rem;
 }
 
 /* ── Телефон ── */

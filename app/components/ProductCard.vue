@@ -194,6 +194,8 @@ const handleBuyNow = async () => {
       <!-- Кнопка избранного -->
       <button
         class="pc-wishlist"
+        type="button"
+        :aria-label="isInWishlist(product.id) ? 'Убрать из избранного' : 'В избранное'"
         :class="{ active: isInWishlist(product.id) }"
         @click.stop.prevent="toggleWishlist(product.id)"
       >
@@ -220,14 +222,14 @@ const handleBuyNow = async () => {
           <i class="bi bi-cart2"></i> В корзину
         </button>
         <div v-else class="pc-qty-stepper">
-          <button class="pc-qty-btn" :disabled="qtyBusy" @click="decrementQty">
+          <button class="pc-qty-btn" type="button" aria-label="Уменьшить количество" :disabled="qtyBusy" @click="decrementQty">
             <i class="bi bi-dash"></i>
           </button>
           <span class="pc-qty-value">
             <span v-if="!qtyBusy">{{ cartQty }}</span>
             <span v-else class="pc-qty-spinner"></span>
           </span>
-          <button class="pc-qty-btn" :disabled="qtyBusy || !canIncrement" @click="incrementQty">
+          <button class="pc-qty-btn" type="button" aria-label="Увеличить количество" :disabled="qtyBusy || !canIncrement" @click="incrementQty">
             <i class="bi bi-plus"></i>
           </button>
         </div>
@@ -280,14 +282,14 @@ const handleBuyNow = async () => {
                 <i class="bi bi-cart-plus me-1"></i>В корзину
               </button>
               <div v-else class="pc-qty-stepper pc-qty-stepper--inline">
-                <button class="pc-qty-btn" :disabled="qtyBusy" @click="decrementQty">
+                <button class="pc-qty-btn" type="button" aria-label="Уменьшить количество" :disabled="qtyBusy" @click="decrementQty">
                   <i class="bi bi-dash"></i>
                 </button>
                 <span class="pc-qty-value">
                   <span v-if="!qtyBusy">{{ cartQty }}</span>
                   <span v-else class="pc-qty-spinner"></span>
                 </span>
-                <button class="pc-qty-btn" :disabled="qtyBusy || !canIncrement" @click="incrementQty">
+                <button class="pc-qty-btn" type="button" aria-label="Увеличить количество" :disabled="qtyBusy || !canIncrement" @click="incrementQty">
                   <i class="bi bi-plus"></i>
                 </button>
               </div>
@@ -299,6 +301,8 @@ const handleBuyNow = async () => {
               </NuxtLink>
               <button
                 class="btn btn-light btn-sm rounded-pill"
+                type="button"
+                :aria-label="isInWishlist(product.id) ? 'Убрать из избранного' : 'В избранное'"
                 :class="{ 'text-danger': isInWishlist(product.id) }"
                 @click.stop.prevent="toggleWishlist(product.id)"
               >
@@ -362,7 +366,7 @@ const handleBuyNow = async () => {
   z-index: 3;
   background: #ff3f6c;
   color: #fff;
-  font-size: 0.72rem;
+  font-size: 0.75rem;
   font-weight: 800;
   padding: 2px 7px;
   border-radius: 4px;
@@ -381,7 +385,7 @@ const handleBuyNow = async () => {
 .pc-unavailable span {
   background: rgba(0,0,0,0.6);
   color: #fff;
-  font-size: 0.8rem;
+  font-size: 0.875rem;
   font-weight: 600;
   padding: 3px 12px;
   border-radius: 20px;
@@ -399,7 +403,7 @@ const handleBuyNow = async () => {
   border: none;
   background: rgba(255,255,255,0.9);
   color: #aaa;
-  font-size: 0.95rem;
+  font-size: 1rem;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -431,19 +435,19 @@ const handleBuyNow = async () => {
   color: #0f172a;
 }
 .pc-currency {
-  font-size: 0.68rem;
+  font-size: 0.75rem;
   font-weight: 500;
   color: #64748b;
 }
 .pc-old-price {
-  font-size: 0.72rem;
-  color: #94a3b8;
+  font-size: 0.75rem;
+  color: #64748b;
   text-decoration: line-through;
 }
 
 /* Название */
 .pc-name {
-  font-size: 0.76rem;
+  font-size: 0.75rem;
   color: #64748b;
   display: -webkit-box;
   -webkit-line-clamp: 2;
@@ -472,7 +476,7 @@ const handleBuyNow = async () => {
   color: #fff;
   border: none;
   border-radius: 8px;
-  font-size: 0.78rem;
+  font-size: 0.75rem;
   font-weight: 700;
   cursor: pointer;
   transition: background 0.2s;
@@ -511,7 +515,7 @@ const handleBuyNow = async () => {
   color: #0ea5e9;
   border-radius: 6px;
   font-weight: 700;
-  font-size: 0.85rem;
+  font-size: 0.875rem;
   cursor: pointer;
   transition: background 0.15s, color 0.15s;
 }
@@ -524,7 +528,7 @@ const handleBuyNow = async () => {
   justify-content: center;
   min-height: 20px;
   font-weight: 800;
-  font-size: 0.85rem;
+  font-size: 0.875rem;
   color: #0f172a;
 }
 .pc-qty-spinner {
@@ -557,7 +561,7 @@ const handleBuyNow = async () => {
 .pc-quick-view {
   background: #fff;
   color: #0f172a;
-  font-size: 0.85rem;
+  font-size: 0.875rem;
   font-weight: 700;
   padding: 8px 22px;
   border-radius: 24px;
@@ -580,7 +584,7 @@ const handleBuyNow = async () => {
   font-size: 0.75rem;
   font-weight: 600;
   cursor: pointer;
-  transition: all 0.2s;
+  transition: 0.2s; transition-property: background-color, border-color, box-shadow, color, opacity, transform;
   margin-top: 4px;
 }
 .pc-buynow-btn:hover:not(:disabled) {
@@ -608,9 +612,9 @@ const handleBuyNow = async () => {
     transform: translateY(0);
   }
   .pc-body { padding: 10px 12px 14px; }
-  .pc-price { font-size: 1.1rem; }
-  .pc-name { font-size: 0.85rem; }
-  .pc-cart-btn { font-size: 0.83rem; padding: 9px 8px; }
+  .pc-price { font-size: 1.125rem; }
+  .pc-name { font-size: 0.875rem; }
+  .pc-cart-btn { font-size: 0.875rem; padding: 9px 8px; }
   .pc-buynow-btn { display: flex; align-items: center; justify-content: center; }
 }
 
@@ -619,23 +623,23 @@ const handleBuyNow = async () => {
   .pc-body { padding: 12px 16px 16px; }
   .pc-price { font-size: 1.25rem; }
   .pc-name {
-    font-size: 0.9rem;
+    font-size: 0.875rem;
     -webkit-line-clamp: 2;
     line-clamp: 2;
     min-height: 2.4em;
   }
   .pc-cart-btn {
-    font-size: 0.9rem;
+    font-size: 0.875rem;
     padding: 11px 10px;
     border-radius: 10px;
   }
   .pc-buynow-btn {
-    font-size: 0.8rem;
+    font-size: 0.875rem;
     padding: 7px 8px;
     border-radius: 8px;
   }
-  .pc-wishlist { width: 36px; height: 36px; font-size: 1.1rem; }
-  .pc-discount { font-size: 0.8rem; padding: 3px 10px; }
+  .pc-wishlist { width: 36px; height: 36px; font-size: 1.125rem; }
+  .pc-discount { font-size: 0.875rem; padding: 3px 10px; }
 }
 
 /* =========== LIST CARD =========== */
@@ -646,7 +650,7 @@ const handleBuyNow = async () => {
 .pc-list:hover { box-shadow: 0 8px 24px rgba(0,0,0,0.09) !important; }
 
 .pc-list-cat {
-  font-size: 0.7rem;
+  font-size: 0.75rem;
   font-weight: 700;
   text-transform: uppercase;
   color: #38bdf8;
@@ -658,7 +662,7 @@ const handleBuyNow = async () => {
 }
 .pc-list-name {
   cursor: pointer;
-  font-size: 0.95rem;
+  font-size: 1rem;
   font-weight: 700;
   color: #0f172a;
   margin: 2px 0 6px;
@@ -667,5 +671,17 @@ const handleBuyNow = async () => {
   line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
+}
+
+/* Цель касания ≥ 44px: визуальный размер прежний, зона нажатия шире */
+@media (max-width: 767px), (pointer: coarse) {
+  .pc-wishlist::after,
+  .pc-qty-btn::after {
+    content: "";
+    position: absolute;
+    inset: -8px;
+  }
+  .pc-qty-btn { position: relative; }
+  .pc-cart-btn { min-height: 44px; }
 }
 </style>

@@ -394,7 +394,7 @@ useHead({
 
               <!-- В наличии -->
               <div class="filter-section p-4 border-bottom">
-                <label class="d-flex align-items-center gap-2 cursor-pointer mb-0">
+                <label class="d-flex align-items-center gap-2 cursor-pointer mb-0" style="min-height: 44px">
                   <input
                     type="checkbox"
                     class="form-check-input mt-0"
@@ -448,6 +448,7 @@ useHead({
               <div class="catalog-head-actions">
                 <button
                   class="btn btn-outline-primary btn-sm d-lg-none"
+                  style="min-height: 44px"
                   @click="toggleMobileFilters"
                 >
                   <i class="bi bi-filter"></i> Фильтры
@@ -497,7 +498,7 @@ useHead({
           <nav v-if="products?.last_page > 1" class="mt-5">
             <ul class="pagination justify-content-center">
               <li class="page-item" :class="{ disabled: products.current_page === 1 }">
-                <button class="page-link rounded-circle mx-1" @click="goToPage(products.current_page - 1)">
+                <button class="page-link rounded-circle mx-1" aria-label="Предыдущая страница" @click="goToPage(products.current_page - 1)">
                   <i class="bi bi-chevron-left"></i>
                 </button>
               </li>
@@ -505,7 +506,7 @@ useHead({
                 <button class="page-link rounded-circle mx-1" @click="goToPage(page)">{{ page }}</button>
               </li>
               <li class="page-item" :class="{ disabled: products.current_page === products.last_page }">
-                <button class="page-link rounded-circle mx-1" @click="goToPage(products.current_page + 1)">
+                <button class="page-link rounded-circle mx-1" aria-label="Следующая страница" @click="goToPage(products.current_page + 1)">
                   <i class="bi bi-chevron-right"></i>
                 </button>
               </li>
@@ -538,7 +539,7 @@ useHead({
   position: sticky;
   top: 100px;
   z-index: 100;
-  transition: all 0.3s ease;
+  transition: 0.3s ease; transition-property: background-color, border-color, box-shadow, color, left, opacity, transform;
 }
 
 .filter-card {
@@ -555,8 +556,8 @@ useHead({
   list-style: none;
   margin: 0 0 0.35rem;
   padding: 0;
-  font-size: 0.8rem;
-  color: #94a3b8;
+  font-size: 0.875rem;
+  color: #64748b;
 }
 .catalog-crumbs li + li::before {
   content: "/";
@@ -564,6 +565,9 @@ useHead({
   color: #cbd5e1;
 }
 .catalog-crumbs a {
+  display: inline-block;
+  padding: 13px 0;
+  margin: -13px 0;
   color: #64748b;
   text-decoration: none;
 }
@@ -586,13 +590,13 @@ useHead({
 }
 .catalog-title {
   margin: 0;
-  font-size: 1.35rem;
+  font-size: 1.25rem;
   font-weight: 800;
   color: #0f172a;
   overflow-wrap: anywhere;
 }
 .catalog-count {
-  font-size: 0.9rem;
+  font-size: 0.875rem;
   color: #64748b;
   white-space: nowrap;
 }
@@ -604,9 +608,10 @@ useHead({
 .catalog-sort {
   width: auto;
   min-width: 150px;
+  min-height: 44px;
 }
 @media (min-width: 992px) {
-  .catalog-title { font-size: 1.6rem; }
+  .catalog-title { font-size: 1.5rem; }
 }
 /* Телефон: кнопки под названием, «Фильтры» слева, сортировка справа */
 @media (max-width: 575.98px) {
@@ -652,10 +657,11 @@ useHead({
 .catalog-search-photo {
   flex-shrink: 0;
   height: 46px;
+  min-width: 44px;
   padding: 0 0.65rem;
   border: none;
   background: transparent;
-  color: #94a3b8;
+  color: #64748b;
 }
 .catalog-search-clear:hover,
 .catalog-search-photo:hover { color: #0ea5e9; }
@@ -697,8 +703,8 @@ useHead({
   padding: 0.6rem 0.8rem;
   border-radius: 10px;
   cursor: pointer;
-  transition: all 0.2s;
-  font-size: 0.9rem;
+  transition: 0.2s; transition-property: background, background-color, border-color, box-shadow, color, opacity, transform;
+  font-size: 0.875rem;
   color: #64748b;
 }
 
@@ -771,8 +777,8 @@ useHead({
 }
 
 .page-link {
-  width: 40px;
-  height: 40px;
+  width: 44px;
+  height: 44px;
   display: flex;
   align-items: center;
   justify-content: center;

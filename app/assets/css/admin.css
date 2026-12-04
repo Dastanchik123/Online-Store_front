@@ -60,7 +60,7 @@
     padding-left: 45% !important;
     margin-bottom: 0.5rem;
     text-align: right;
-    font-size: 0.9rem;
+    font-size: 0.875rem;
     min-height: 1.5rem;
   }
 
@@ -154,7 +154,7 @@
   align-items: end;
 }
 .adm-filters .form-label {
-  font-size: 0.68rem;
+  font-size: 0.75rem;
   font-weight: 700;
   color: #64748b;
   text-transform: uppercase;
@@ -176,7 +176,7 @@
   margin: 0;
   border-collapse: separate;
   border-spacing: 0;
-  font-size: 0.82rem;
+  font-size: 0.875rem;
 }
 .adm-table th,
 .adm-table td {
@@ -196,7 +196,7 @@
   background: #f1f5f9;
   border-bottom: 2px solid #cbd5e1;
   color: #64748b;
-  font-size: 0.68rem;
+  font-size: 0.75rem;
   font-weight: 700;
   text-transform: uppercase;
   white-space: nowrap;
@@ -209,7 +209,7 @@
 .adm-table .adm-num {
   width: 44px;
   background: #f8fafc;
-  color: #94a3b8;
+  color: #64748b;
   text-align: center;
   white-space: nowrap;
 }
@@ -233,7 +233,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: 0.8rem;
+  font-size: 0.875rem;
   background: #f1f5f9;
   color: #334155;
   transition: background 0.15s, color 0.15s;
@@ -279,7 +279,7 @@
   flex: 1;
   min-width: 0;
   font-weight: 700;
-  font-size: 0.88rem;
+  font-size: 0.875rem;
   color: #0f172a;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -294,13 +294,13 @@
 .adm-mval {
   flex-shrink: 0;
   font-weight: 800;
-  font-size: 0.88rem;
+  font-size: 0.875rem;
   white-space: nowrap;
 }
 .adm-msub {
   flex: 1;
   min-width: 0;
-  font-size: 0.74rem;
+  font-size: 0.75rem;
   color: #64748b;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -319,7 +319,7 @@
 .adm-empty {
   padding: 2.5rem 1rem;
   text-align: center;
-  color: #94a3b8;
+  color: #64748b;
 }
 
 /* Плитки-показатели (балансы, итоги) */
@@ -346,18 +346,18 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 1.1rem;
+  font-size: 1.125rem;
   flex-shrink: 0;
 }
 .adm-stat-label {
-  font-size: 0.68rem;
+  font-size: 0.75rem;
   font-weight: 700;
   color: #64748b;
   text-transform: uppercase;
 }
 .adm-stat-value {
   font-weight: 800;
-  font-size: 1.1rem;
+  font-size: 1.125rem;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -401,7 +401,7 @@
     text-overflow: ellipsis;
     padding-left: 0.5rem;
     padding-right: 0.5rem;
-    font-size: 0.85rem;
+    font-size: 0.875rem;
   }
   .adm-filters {
     grid-template-columns: 1fr 1fr;
@@ -420,17 +420,17 @@
   .adm-stat-ico {
     width: 32px;
     height: 32px;
-    font-size: 0.95rem;
+    font-size: 1rem;
   }
   .adm-stat-value {
-    font-size: 0.95rem;
+    font-size: 1rem;
   }
 }
 
 .avatar-sm {
   width: 32px;
   height: 32px;
-  font-size: 0.8rem;
+  font-size: 0.875rem;
 }
 
 .bg-light-gradient {

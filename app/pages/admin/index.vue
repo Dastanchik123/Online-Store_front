@@ -122,7 +122,7 @@ watch(filters, loadReports, { deep: true });
       <div class="col-12 col-xxl">
         <div
           class="badge bg-primary-subtle text-primary rounded-pill px-3 py-2 mb-2 fw-bold"
-          style="font-size: 0.7rem; letter-spacing: 0.5px"
+          style="font-size: 0.75rem; letter-spacing: 0.5px"
         >
           <i class="bi bi-calendar3 me-2"></i>{{ currentDate }}
         </div>
@@ -144,13 +144,13 @@ watch(filters, loadReports, { deep: true });
           <div class="dash-filter dash-filter-staff">
             <span
               class="small text-muted fw-bold text-uppercase ls-1"
-              style="font-size: 0.65rem"
+              style="font-size: 0.75rem"
               >Сотрудник</span
             >
             <select
               v-model="filters.user_id"
               class="form-select form-select-sm border-0 bg-light rounded-pill px-3 fw-bold text-dark"
-              style="font-size: 0.8rem"
+              style="font-size: 0.875rem"
             >
               <option value="">Все</option>
               <option
@@ -165,27 +165,27 @@ watch(filters, loadReports, { deep: true });
           <div class="dash-filter">
             <span
               class="small text-muted fw-bold text-uppercase ls-1"
-              style="font-size: 0.65rem"
+              style="font-size: 0.75rem"
               >От</span
             >
             <input
               type="date"
               v-model="filters.date_from"
               class="form-control form-control-sm border-0 bg-light rounded-pill px-3 fw-bold text-dark"
-              style="font-size: 0.8rem"
+              style="font-size: 0.875rem"
             />
           </div>
           <div class="dash-filter">
             <span
               class="small text-muted fw-bold text-uppercase ls-1"
-              style="font-size: 0.65rem"
+              style="font-size: 0.75rem"
               >До</span
             >
             <input
               type="date"
               v-model="filters.date_to"
               class="form-control form-control-sm border-0 bg-light rounded-pill px-3 fw-bold text-dark"
-              style="font-size: 0.8rem"
+              style="font-size: 0.875rem"
             />
           </div>
           <div class="dash-actions">
@@ -373,7 +373,7 @@ watch(filters, loadReports, { deep: true });
                         <div class="fw-bold text-dark small">
                           {{ tx.description }}
                         </div>
-                        <div class="text-muted" style="font-size: 0.65rem">
+                        <div class="text-muted" style="font-size: 0.75rem">
                           ID: #{{ tx.id }}
                         </div>
                       </div>
@@ -410,7 +410,7 @@ watch(filters, loadReports, { deep: true });
                     <div class="fw-bold text-dark">
                       {{ new Date(tx.created_at).toLocaleDateString() }}
                     </div>
-                    <div style="font-size: 0.65rem">
+                    <div style="font-size: 0.75rem">
                       {{
                         new Date(tx.created_at).toLocaleTimeString([], {
                           hour: "2-digit",
@@ -631,7 +631,7 @@ watch(filters, loadReports, { deep: true });
   border: 1px solid #e2e8f0;
   color: #64748b;
   font-weight: 600;
-  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+  transition: 0.3s cubic-bezier(0.4, 0, 0.2, 1); transition-property: background, background-color, border-color, box-shadow, color, opacity, transform;
 }
 .btn-refresh:hover:not(:disabled) {
   background: #f1f5f9;
@@ -659,7 +659,7 @@ watch(filters, loadReports, { deep: true });
   display: flex;
   flex-direction: column;
   justify-content: center;
-  transition: all 0.4s cubic-bezier(0.4, 0, 0.2, 1);
+  transition: 0.4s cubic-bezier(0.4, 0, 0.2, 1); transition-property: background-color, border-color, box-shadow, color, opacity, transform;
   border: 1px solid rgba(255, 255, 255, 0.4);
 }
 
@@ -698,7 +698,7 @@ watch(filters, loadReports, { deep: true });
 }
 
 .info .amount {
-  font-size: 1.4rem;
+  font-size: 1.5rem;
   font-weight: 800;
   color: white;
   margin-bottom: 0;
@@ -720,16 +720,16 @@ watch(filters, loadReports, { deep: true });
   .icon-box {
     width: 36px;
     height: 36px;
-    font-size: 1.1rem;
+    font-size: 1.125rem;
     border-radius: 12px;
     margin-right: 0;
   }
   .info .label {
-    font-size: 0.6rem;
+    font-size: 0.75rem;
     letter-spacing: 0.5px;
   }
   .info .amount {
-    font-size: 1.05rem;
+    font-size: 1.125rem;
     word-break: break-word;
   }
 }
@@ -874,8 +874,8 @@ watch(filters, loadReports, { deep: true });
   margin-bottom: 12px;
   text-decoration: none;
   font-weight: 600;
-  font-size: 0.9rem;
-  transition: all 0.3s ease;
+  font-size: 0.875rem;
+  transition: 0.3s ease; transition-property: background, background-color, border-color, box-shadow, color, opacity, transform;
 }
 
 .action-btn:hover {

@@ -101,7 +101,7 @@ const handleSubmit = async () => {
                 placeholder="••••••••"
                 required
               />
-              <button
+              <button aria-label="Показать пароль"
                 type="button"
                 @click="showPassword = !showPassword"
                 class="btn-toggle-password"
@@ -221,19 +221,19 @@ const handleSubmit = async () => {
 }
 
 .auth-title {
-  font-size: 1.85rem;
+  font-size: 1.75rem;
   letter-spacing: -0.02em;
   margin-bottom: 0.5rem;
 }
 
 .auth-subtitle {
   color: #94a3b8;
-  font-size: 0.95rem;
+  font-size: 1rem;
 }
 
 .form-label-premium {
   display: block;
-  font-size: 0.85rem;
+  font-size: 0.875rem;
   font-weight: 600;
   color: #cbd5e1;
   margin-bottom: 0.75rem;
@@ -245,7 +245,7 @@ const handleSubmit = async () => {
   background: rgba(255, 255, 255, 0.05);
   border: 1px solid rgba(255, 255, 255, 0.1);
   border-radius: 16px;
-  transition: all 0.3s;
+  transition: 0.3s; transition-property: background, background-color, border-color, box-shadow, color, opacity, transform;
   display: flex;
   align-items: center;
 }
@@ -263,7 +263,7 @@ const handleSubmit = async () => {
 .icon-prefix {
   padding: 0 1.25rem;
   color: #64748b;
-  font-size: 1.1rem;
+  font-size: 1.125rem;
 }
 
 .input-premium-group input {
@@ -273,7 +273,7 @@ const handleSubmit = async () => {
   padding: 1rem 1rem 1rem 0;
   color: white;
   outline: none;
-  font-size: 0.95rem;
+  font-size: 1rem;
 }
 
 .input-premium-group input::placeholder {
@@ -312,13 +312,13 @@ const handleSubmit = async () => {
 
 .custom-check .form-check-label {
   color: #94a3b8;
-  font-size: 0.85rem;
+  font-size: 0.875rem;
   cursor: pointer;
 }
 
 .forgot-link {
   color: #3b82f6;
-  font-size: 0.85rem;
+  font-size: 0.875rem;
   text-decoration: none;
   font-weight: 600;
 }
@@ -331,7 +331,7 @@ const handleSubmit = async () => {
   padding: 1.1rem;
   font-weight: 700;
   font-size: 1rem;
-  transition: all 0.3s;
+  transition: 0.3s; transition-property: background, background-color, border-color, box-shadow, color, opacity, transform;
   box-shadow: 0 10px 25px -5px rgba(37, 99, 235, 0.4);
 }
 
@@ -367,7 +367,7 @@ const handleSubmit = async () => {
   border: 1px solid rgba(239, 68, 68, 0.2);
   color: #fca5a5;
   border-radius: 16px;
-  font-size: 0.9rem;
+  font-size: 0.875rem;
   padding: 1rem;
 }
 

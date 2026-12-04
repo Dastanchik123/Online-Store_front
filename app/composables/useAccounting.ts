@@ -77,6 +77,32 @@ export const useAccounting = () => {
     }
   };
 
+  // Черновик инвентаризации: факт сохраняется по товарам, остатки меняются только в apply
+  const getInventoryCount = async () => {
+    return await api.apiFetch("/inventory/count");
+  };
+
+  const saveInventoryCountItem = async (
+    productId: number | string,
+    countedQuantity: number | null
+  ) => {
+    return await api.apiFetch("/inventory/count/items", {
+      method: "PUT",
+      body: { product_id: productId, counted_quantity: countedQuantity },
+    });
+  };
+
+  const applyInventoryCount = async (notes: string) => {
+    return await api.apiFetch("/inventory/count/apply", {
+      method: "POST",
+      body: { notes: notes || null },
+    });
+  };
+
+  const getStockDocuments = async (params = {}) => {
+    return await api.apiFetch("/stock-documents", { params });
+  };
+
   
   const getDebts = async (params = {}) => {
     return await api.apiFetch("/accounting/debts", { params });
@@ -295,6 +321,10 @@ export const useAccounting = () => {
     createAdjustment,
     updateAdjustment,
     deleteAdjustment,
+    getInventoryCount,
+    saveInventoryCountItem,
+    applyInventoryCount,
+    getStockDocuments,
     getDebts,
     payDebt,
     createDebtQr,

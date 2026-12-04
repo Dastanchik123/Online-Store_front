@@ -91,30 +91,125 @@ const openCreateModal = () => {
     phone: "",
     terminal_id: "",
   };
+  formErrors.value = {};
+  shakeFields.value = [];
+  hasSubmitted.value = false;
   createModal.value.isOpen = true;
 };
 
+// Для покупателя (role=user) нужен телефон; для сотрудников — email и пароль (от 8 символов).
+// Совпадает с StoreUserRequest на бэкенде.
+const isStaffRole = computed(() => createModal.value.form.role !== "user");
+
+const requiredFields = computed(() => {
+  const list = ["name"];
+  if (isStaffRole.value) list.push("email", "password");
+  else list.push("phone");
+  return list;
+});
+
+const isRequired = (field) => requiredFields.value.includes(field);
+
+const formErrors = ref({});
+const shakeFields = ref([]);
+
+const validateCreateForm = () => {
+  const f = createModal.value.form;
+  const e = {};
+
+  if (!f.name?.trim()) e.name = "Введите имя";
+
+  if (isStaffRole.value) {
+    const email = f.email?.trim() || "";
+    if (!email) e.email = "Введите email";
+    else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) e.email = "Некорректный email";
+
+    if (!f.password) e.password = "Введите пароль";
+    else if (f.password.length < 8) e.password = "Минимум 8 символов";
+  } else {
+    const digits = (f.phone || "").replace(/\D/g, "");
+    if (!digits) e.phone = "Введите телефон";
+    else if (digits.length < 9) e.phone = "Некорректный телефон";
+  }
+
+  return e;
+};
+
+const fieldClass = (field) => {
+  const touched = formErrors.value[field];
+  const valid = !touched && hasSubmitted.value && createModal.value.form[field];
+  return {
+    "is-invalid": !!touched,
+    "is-valid": !!valid,
+    "field-shake": shakeFields.value.includes(field),
+  };
+};
+
+const hasSubmitted = ref(false);
+
+const triggerShake = async (fields) => {
+  shakeFields.value = [];
+  await nextTick();
+  shakeFields.value = fields;
+  setTimeout(() => {
+    shakeFields.value = [];
+  }, 500);
+};
+
+const buildPayload = () => {
+  const f = createModal.value.form;
+  const payload = {
+    name: f.name.trim(),
+    role: f.role,
+  };
+  if (f.phone?.trim()) payload.phone = f.phone.trim();
+  if (f.terminal_id?.trim()) payload.terminal_id = f.terminal_id.trim();
+  if (isStaffRole.value) {
+    payload.email = f.email.trim();
+    payload.password = f.password;
+  }
+  return payload;
+};
+
+// Пока не было отправки, ошибки не показываем; после неё пересчитываем на каждое изменение
+watch(
+  () => ({ ...createModal.value.form }),
+  () => {
+    if (!hasSubmitted.value) return;
+    formErrors.value = validateCreateForm();
+  },
+  { deep: true }
+);
+
 const submitCreateUser = async () => {
-  if (
-    !createModal.value.form.name ||
-    !createModal.value.form.email ||
-    !createModal.value.form.password
-  ) {
+  hasSubmitted.value = true;
+  const errs = validateCreateForm();
+  formErrors.value = errs;
+
+  if (Object.keys(errs).length) {
+    triggerShake(Object.keys(errs));
     uiStore.error("Заполните обязательные поля");
     return;
   }
 
   isCreating.value = true;
   try {
-    await createUser(createModal.value.form);
+    await createUser(buildPayload());
     uiStore.success("Пользователь создан");
     createModal.value.isOpen = false;
     fetchUsers();
   } catch (e) {
     console.error(e);
-    const errors = e.data?.errors;
-    if (errors) {
-      uiStore.error(Object.values(errors).flat().join("\n"));
+    const serverErrors = e.data?.errors;
+    if (serverErrors) {
+      // Подсвечиваем поля, которые вернул сервер (например, занятый email или телефон)
+      const mapped = {};
+      for (const [field, msgs] of Object.entries(serverErrors)) {
+        mapped[field] = Array.isArray(msgs) ? msgs[0] : String(msgs);
+      }
+      formErrors.value = { ...formErrors.value, ...mapped };
+      triggerShake(Object.keys(mapped));
+      uiStore.error(Object.values(serverErrors).flat().join("\n"));
     } else {
       uiStore.error("Ошибка при создании пользователя");
     }
@@ -143,6 +238,8 @@ const changePage = (page) => {
 const goToUser = (id) => {
   router.push(`/admin/users/${id}`);
 };
+
+const { roleLabel } = useRoleLabels();
 
 const getRoleBadge = (role) => {
   switch (role) {
@@ -245,7 +342,7 @@ onMounted(() => {
           </select>
         </div>
         <div class="col-auto ms-auto">
-          <button class="btn btn-light rounded-circle" @click="fetchUsers">
+          <button aria-label="Обновить" class="btn btn-light rounded-circle" @click="fetchUsers">
             <i class="bi bi-arrow-clockwise"></i>
           </button>
         </div>
@@ -297,7 +394,7 @@ onMounted(() => {
                 <div class="small text-muted">{{ user.phone || "-" }}</div>
               </td>
               <td data-label="Роль / Касса">
-                <span :class="getRoleBadge(user.role)">{{ user.role }}</span>
+                <span :class="getRoleBadge(user.role)">{{ roleLabel(user.role) }}</span>
                 <span v-if="user.terminal_id" class="badge bg-secondary ms-1">{{ user.terminal_id }}</span>
               </td>
               <td data-label="Регистрация" class="text-muted small">
@@ -312,7 +409,7 @@ onMounted(() => {
                 >
                   <i class="bi bi-person-exclamation"></i>
                 </NuxtLink>
-                <button class="btn btn-sm btn-light rounded-circle shadow-sm">
+                <button aria-label="Открыть" class="btn btn-sm btn-light rounded-circle shadow-sm">
                   <i class="bi bi-chevron-right"></i>
                 </button>
               </td>
@@ -362,40 +459,56 @@ onMounted(() => {
       @submit="submitCreateUser"
     >
       <div class="mb-3">
-        <label class="form-label">Имя</label>
+        <label class="form-label">
+          Имя<span v-if="isRequired('name')" class="req">*</span>
+        </label>
         <input
           type="text"
           v-model="createModal.form.name"
           class="form-control"
+          :class="fieldClass('name')"
           placeholder="Иван Иванов"
         />
+        <div v-if="formErrors.name" class="field-error">{{ formErrors.name }}</div>
       </div>
       <div class="mb-3">
-        <label class="form-label">Email</label>
+        <label class="form-label">
+          Email<span v-if="isRequired('email')" class="req">*</span>
+        </label>
         <input
           type="email"
           v-model="createModal.form.email"
           class="form-control"
+          :class="fieldClass('email')"
           placeholder="user@example.com"
         />
+        <div v-if="formErrors.email" class="field-error">{{ formErrors.email }}</div>
       </div>
       <div class="mb-3">
-        <label class="form-label">Телефон</label>
+        <label class="form-label">
+          Телефон<span v-if="isRequired('phone')" class="req">*</span>
+        </label>
         <input
           type="text"
           v-model="createModal.form.phone"
           class="form-control"
+          :class="fieldClass('phone')"
           placeholder="+996..."
         />
+        <div v-if="formErrors.phone" class="field-error">{{ formErrors.phone }}</div>
       </div>
       <div class="mb-3">
-        <label class="form-label">Пароль</label>
+        <label class="form-label">
+          Пароль<span v-if="isRequired('password')" class="req">*</span>
+        </label>
         <input
           type="text"
           v-model="createModal.form.password"
           class="form-control"
+          :class="fieldClass('password')"
           placeholder="Минимум 8 символов"
         />
+        <div v-if="formErrors.password" class="field-error">{{ formErrors.password }}</div>
       </div>
       <div class="mb-3">
         <label class="form-label">Роль</label>
@@ -419,6 +532,12 @@ onMounted(() => {
           class="btn btn-primary rounded-pill px-4"
           :disabled="isCreating"
         >
+          <span
+            v-if="isCreating"
+            class="spinner-border spinner-border-sm me-2"
+            role="status"
+            aria-hidden="true"
+          ></span>
           {{ isCreating ? "Создание..." : "Создать" }}
         </button>
       </template>
@@ -432,5 +551,57 @@ onMounted(() => {
 }
 .cursor-pointer {
   cursor: pointer;
+}
+.req {
+  color: #dc3545;
+  margin-left: 2px;
+}
+.field-error {
+  color: #dc3545;
+  font-size: 0.875rem;
+  margin-top: 4px;
+  animation: field-error-in 0.25s ease-out;
+}
+.field-shake {
+  animation: field-shake 0.45s ease-in-out;
+}
+.form-control.is-invalid {
+  border-color: #dc3545;
+  background-image: none;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+.form-control.is-valid {
+  border-color: #198754;
+  background-image: none;
+  transition: border-color 0.2s ease;
+}
+@keyframes field-shake {
+  10%,
+  90% {
+    transform: translateX(-1px);
+  }
+  20%,
+  80% {
+    transform: translateX(2px);
+  }
+  30%,
+  50%,
+  70% {
+    transform: translateX(-4px);
+  }
+  40%,
+  60% {
+    transform: translateX(4px);
+  }
+}
+@keyframes field-error-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
 }
 </style>

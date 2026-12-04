@@ -194,7 +194,7 @@ onMounted(() => {
   justify-content: center;
 }
 .action-btn {
-  transition: all 0.3s ease;
+  transition: 0.3s ease; transition-property: background, background-color, border-color, box-shadow, color, opacity, transform;
   background: #f8fafc;
 }
 .action-btn:hover {

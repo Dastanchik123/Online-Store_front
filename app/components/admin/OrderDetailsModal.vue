@@ -163,7 +163,7 @@ const getPaymentMethodText = (method) => {
             <div
               v-if="localOrder.paid_by_bank"
               class="text-success mt-2"
-              style="font-size: 0.7rem"
+              style="font-size: 0.75rem"
             >
               <i class="bi bi-bank me-1"></i>
               Оплачено через банк (QR GoPay) — изменить нельзя.
@@ -300,7 +300,7 @@ const getPaymentMethodText = (method) => {
 
 <style scoped>
 .x-small {
-  font-size: 0.65rem;
+  font-size: 0.75rem;
 }
 .uppercase {
   text-transform: uppercase;

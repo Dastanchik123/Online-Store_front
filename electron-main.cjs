@@ -43,6 +43,14 @@ const BASE_URL = process.argv.includes('--local')
   : readBuiltInBaseUrl() || PROD_URL;
 const START_URL = process.argv.includes('--self-service') ? `${BASE_URL}/self-service` : BASE_URL;
 
+// Локальный dev-фронт: Chromium берёт для localhost сначала ::1, а там на
+// том же порту может отвечать служебный WebSocket dev-сервера — в окне вместо
+// сайта «Upgrade Required». Ведём localhost на IPv4; origin остаётся
+// http://localhost:3000, поэтому CORS бэкенда менять не нужно. Только до ready.
+if (new URL(BASE_URL).hostname === 'localhost') {
+  app.commandLine.appendSwitch('host-resolver-rules', 'MAP localhost 127.0.0.1');
+}
+
 // Электрон доверяет только своему сайту: окно с preload (window.electronAPI —
 // печать, токен киоска, локальные настройки) открывается только для этого
 // origin, всё остальное — в системном браузере (Electron Security Checklist,
@@ -132,13 +140,14 @@ function createWindow(url = START_URL) {
     return { action: 'deny' };
   });
 
-  // Ctrl+N — ещё одно окно кассы, чтобы, например, поправить товар, не уходя
-  // со страницы, на которой работаешь (в стандартном меню Electron пункта
-  // «Новое окно» нет)
+  // Ctrl+N — ещё одно окно кассы на той же странице, чтобы, например,
+  // поправить товар, не уходя со страницы, на которой работаешь (в стандартном
+  // меню Electron пункта «Новое окно» нет)
   win.webContents.on('before-input-event', (event, input) => {
     if (input.type === 'keyDown' && input.control && !input.alt && !input.shift && input.key.toLowerCase() === 'n') {
       event.preventDefault();
-      createWindow(BASE_URL);
+      const current = win.webContents.getURL();
+      createWindow(isAllowedUrl(current) ? current : BASE_URL);
     }
   });
 

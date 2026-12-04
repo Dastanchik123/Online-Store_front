@@ -5,6 +5,9 @@ definePageMeta({
   permission: "products.view",
 });
 
+// Полоса прокрутки всей страницы скрыта только на этом экране
+useHead({ htmlAttrs: { class: "hide-page-scrollbar" } });
+
 const uiStore = useUiStore();
 const authStore = useAuthStore();
 const productsStore = useProductsStore();
@@ -215,7 +218,7 @@ const onMobileChange = () => {
 
 // Высота таблицы подгоняется под остаток экрана от её верхней границы,
 // чтобы сама страница не скроллилась (внизу остаётся строка «Всего
-// товаров» + отступ страницы ≈ 76px)
+// товаров» + отступ страницы ≈ 56px)
 const tableHeight = ref(null);
 const updateTableHeight = () => {
   const el = scrollContainer.value;
@@ -224,7 +227,7 @@ const updateTableHeight = () => {
   // На телефоне шапка и фильтры съедают пол-экрана — список не меньше
   // ~60% высоты, остальное докручивается страницей
   const minHeight = isMobile.value ? Math.round(window.innerHeight * 0.6) : 240;
-  tableHeight.value = Math.max(minHeight, window.innerHeight - top - 76);
+  tableHeight.value = Math.max(minHeight, window.innerHeight - top - 56);
 };
 
 const tableHeightStyle = computed(() =>
@@ -485,7 +488,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="products-page p-4 animate-fade-in">
+  <div class="products-page p-3 animate-fade-in">
     <!-- Направляющая при изменении ширины колонки (как в Excel) -->
     <div
       v-if="resizeGuide.visible"
@@ -497,16 +500,54 @@ onUnmounted(() => {
       }"
     ></div>
     <div
-      class="header-card mb-3 p-3 rounded-4 shadow-sm text-white glass-header"
+      class="header-card mb-2 px-3 py-2 rounded-4 shadow-sm text-white glass-header"
     >
       <!-- flex-wrap: на телефоне кнопки уходят под заголовок, а не
            сжимаются в круги с обрезанным текстом -->
-      <div class="d-flex flex-wrap align-items-center gap-2 gap-md-3">
-        <div class="me-auto">
-          <h5 class="mb-0 fw-bold">Управление каталогом</h5>
-          <p class="small mb-0 opacity-75">Товары, цены и остатки</p>
+      <div class="d-flex flex-wrap flex-xl-nowrap align-items-center gap-2">
+        <div class="top-filters d-flex flex-wrap flex-xl-nowrap align-items-center gap-2">
+          <div class="search-wrap">
+            <div class="input-group search-pill-inner">
+              <span class="input-group-text border-0 ps-3"
+                ><i class="bi bi-search"></i
+              ></span>
+              <input
+                v-model="filters.search"
+                @input="handleSearchInput"
+                type="text"
+                placeholder="Название или артикул..."
+                class="form-control border-0"
+              />
+            </div>
+          </div>
+          <select
+            v-model="filters.category_id"
+            @change="fetchProducts"
+            class="form-select border-0 bg-light rounded-pill ps-3 py-1 top-select"
+          >
+            <option value="">Все категории</option>
+            <option v-for="cat in categories" :key="cat.id" :value="cat.id">
+              {{ cat.name }}
+            </option>
+          </select>
+          <select
+            v-model="filters.is_active"
+            @change="fetchProducts"
+            class="form-select border-0 bg-light rounded-pill ps-3 py-1 top-select"
+          >
+            <option value="">Все статусы</option>
+            <option :value="true">🟢 Активные</option>
+            <option :value="false">🔴 Скрытые</option>
+          </select>
+          <button
+            @click="fetchProducts"
+            class="btn btn-refresh-round shadow-sm"
+            title="Обновить"
+          >
+            <i class="bi bi-arrow-clockwise"></i>
+          </button>
         </div>
-        <div class="hdr-actions d-flex flex-wrap gap-2">
+        <div class="hdr-actions d-flex flex-wrap flex-xl-nowrap gap-2 ms-auto flex-shrink-0">
           <button
             @click="downloadProductsExcel(filters.value)"
             class="btn btn-light rounded-pill fw-bold shadow-sm text-nowrap"
@@ -529,59 +570,6 @@ onUnmounted(() => {
           >
             <i class="bi bi-plus-lg me-1 me-md-2"></i>Добавить<span class="d-none d-sm-inline"> товар</span>
           </NuxtLink>
-        </div>
-      </div>
-    </div>
-
-    <div class="card border-0 shadow-sm rounded-4 luxury-filter-card mb-3">
-      <div class="card-body p-3">
-        <div class="row g-2 g-md-3 align-items-center">
-          <div class="col-12 col-lg-4">
-            <div class="input-group search-pill-inner">
-              <span class="input-group-text border-0 ps-3"
-                ><i class="bi bi-search"></i
-              ></span>
-              <input
-                v-model="filters.search"
-                @input="handleSearchInput"
-                type="text"
-                placeholder="Название или артикул..."
-                class="form-control border-0"
-              />
-            </div>
-          </div>
-          <div class="col-6 col-md-5 col-lg-3">
-            <select
-              v-model="filters.category_id"
-              @change="fetchProducts"
-              class="form-select border-0 bg-light rounded-pill ps-3 py-2"
-            >
-              <option value="">Все категории</option>
-              <option v-for="cat in categories" :key="cat.id" :value="cat.id">
-                {{ cat.name }}
-              </option>
-            </select>
-          </div>
-          <div class="col col-md-5 col-lg-3">
-            <select
-              v-model="filters.is_active"
-              @change="fetchProducts"
-              class="form-select border-0 bg-light rounded-pill ps-3 py-2"
-            >
-              <option value="">Все статусы</option>
-              <option :value="true">🟢 Активные</option>
-              <option :value="false">🔴 Скрытые</option>
-            </select>
-          </div>
-          <div class="col-auto col-md-2 d-flex justify-content-end ms-auto">
-            <button
-              @click="fetchProducts"
-              class="btn btn-refresh-round shadow-sm"
-              title="Обновить"
-            >
-              <i class="bi bi-arrow-clockwise"></i>
-            </button>
-          </div>
         </div>
       </div>
     </div>
@@ -637,7 +625,7 @@ onUnmounted(() => {
                 <span class="font-monospace">{{ product.sku || "—" }}</span>
                 · {{ product.category?.name || "—" }}
               </span>
-              <span class="stock-badge py-0 px-2" :class="stockClass(product)" style="font-size: 0.7rem;">
+              <span class="stock-badge py-0 px-2" :class="stockClass(product)" style="font-size: 0.75rem;">
                 {{ formatQty(product.stock_quantity) }} {{ product.unit || "шт" }}.
               </span>
             </div>
@@ -645,7 +633,7 @@ onUnmounted(() => {
               <span
                 class="badge-status"
                 :class="product.is_active ? 'active' : 'inactive'"
-                style="font-size: 0.6rem; padding: 0.1rem 0.5rem;"
+                style="font-size: 0.75rem; padding: 0.1rem 0.5rem;"
               >
                 {{ product.is_active ? "Активен" : "Скрыт" }}
               </span>
@@ -736,7 +724,7 @@ onUnmounted(() => {
                 </div>
               </td>
               <td class="py-1">
-                <span class="category-pill shadow-xs" style="font-size: 0.7rem; padding: 0.1rem 0.6rem;">{{
+                <span class="category-pill shadow-xs" style="font-size: 0.75rem; padding: 0.1rem 0.6rem;">{{
                   product.category?.name || "—"
                 }}</span>
               </td>
@@ -746,14 +734,14 @@ onUnmounted(() => {
                   <span
                     v-if="product.sale_price"
                     class="text-danger fw-bold"
-                    style="font-size: 0.65rem;"
+                    style="font-size: 0.75rem;"
                   >
                     % {{ formatPrice(product.sale_price) }}
                   </span>
                 </div>
               </td>
               <td class="py-1">
-                <div class="stock-badge py-0 px-2" :class="stockClass(product)" style="font-size: 0.7rem;">
+                <div class="stock-badge py-0 px-2" :class="stockClass(product)" style="font-size: 0.75rem;">
                   <span class="count">{{ formatQty(product.stock_quantity) }}</span>
                   <span class="unit ms-1">{{ product.unit || "шт" }}.</span>
                 </div>
@@ -763,7 +751,7 @@ onUnmounted(() => {
                   <span
                     class="badge-status"
                     :class="product.is_active ? 'active' : 'inactive'"
-                    style="font-size: 0.6rem; padding: 0.1rem 0.5rem;"
+                    style="font-size: 0.75rem; padding: 0.1rem 0.5rem;"
                   >
                     {{ product.is_active ? "Активен" : "Скрыт" }}
                   </span>
@@ -774,7 +762,7 @@ onUnmounted(() => {
                   <NuxtLink
                     :to="`/admin/products/update-${product.id}`"
                     class="btn-action edit shadow-sm"
-                    style="width: 22px; height: 22px; font-size: 0.7rem;"
+                    style="width: 22px; height: 22px; font-size: 0.75rem;"
                     title="Изменить"
                   >
                     <i class="bi bi-pencil"></i>
@@ -783,14 +771,14 @@ onUnmounted(() => {
                     :to="`/admin/inventory?product_id=${product.id}`"
                     class="btn-action inventory shadow-sm"
                     title="Инвентаризация"
-                    style="background: #e0f2fe; color: #0369a1; width: 22px; height: 22px; font-size: 0.7rem;"
+                    style="background: #e0f2fe; color: #0369a1; width: 22px; height: 22px; font-size: 0.75rem;"
                   >
                     <i class="bi bi-box-seam"></i>
                   </NuxtLink>
                   <button
                     @click="goToPrintLabels(product)"
                     class="btn-action barcode shadow-sm"
-                    style="width: 22px; height: 22px; font-size: 0.7rem;"
+                    style="width: 22px; height: 22px; font-size: 0.75rem;"
                     title="Печать этикетки"
                   >
                     <i class="bi bi-tag"></i>
@@ -799,7 +787,7 @@ onUnmounted(() => {
                     v-if="authStore.hasPermission('products.delete')"
                     @click="handleDelete(product.id)"
                     class="btn-action delete shadow-sm"
-                    style="width: 22px; height: 22px; font-size: 0.7rem;"
+                    style="width: 22px; height: 22px; font-size: 0.75rem;"
                     title="Удалить"
                   >
                     <i class="bi bi-trash"></i>
@@ -815,7 +803,7 @@ onUnmounted(() => {
       </div>
     </div>
 
-    <div class="d-flex justify-content-between align-items-center mt-4 px-2">
+    <div class="d-flex justify-content-between align-items-center mt-2 px-2">
       <div class="small fw-semi-bold text-muted">
         Всего товаров: <span class="text-dark">{{ products.data.length }}</span>
       </div>
@@ -826,8 +814,7 @@ onUnmounted(() => {
 <style scoped>
 .products-page {
   background-color: #f8fafc;
-  min-height: 100vh;
-  min-height: 100dvh;
+  /* без min-height: иначе страница выше экрана на высоту меню и даёт скролл */
 }
 
 /* ── Excel-режим таблицы ────────────────────────────────────────────
@@ -869,7 +856,7 @@ onUnmounted(() => {
    nowrap обязателен: перенос цифр по вертикали ломает высоту строк */
 .custom-table td:first-child {
   background: #f8fafc;
-  color: #94a3b8;
+  color: #64748b;
   white-space: nowrap;
 }
 
@@ -950,8 +937,28 @@ onUnmounted(() => {
   background: linear-gradient(135deg, #0ea5e9 0%, #0369a1 100%);
 }
 
+
 .hdr-actions .btn {
-  padding: 0.5rem 1.5rem;
+  padding: 0.3rem 1.1rem;
+  font-size: 0.875rem;
+}
+
+/* Фильтры в одной строке с баннером: поиск тянется, селекты фиксированы */
+.top-filters {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.top-filters .search-wrap {
+  flex: 1 1 0;
+  min-width: 160px;
+}
+.top-filters .top-select {
+  flex: 0 0 auto;
+  width: auto;
+  min-width: 150px;
+}
+.top-filters .btn-refresh-round {
+  flex-shrink: 0;
 }
 @media (max-width: 767.98px) {
   .products-page {
@@ -963,7 +970,7 @@ onUnmounted(() => {
   .hdr-actions .btn {
     flex: 1 1 auto;
     padding: 0.45rem 0.75rem;
-    font-size: 0.85rem;
+    font-size: 0.875rem;
   }
 }
 
@@ -995,7 +1002,7 @@ onUnmounted(() => {
   flex: 1;
   min-width: 0;
   font-weight: 700;
-  font-size: 0.85rem;
+  font-size: 0.875rem;
   color: #0f172a;
   white-space: nowrap;
   overflow: hidden;
@@ -1004,12 +1011,12 @@ onUnmounted(() => {
 .m-price {
   flex-shrink: 0;
   font-weight: 800;
-  font-size: 0.85rem;
+  font-size: 0.875rem;
   color: #0f172a;
   white-space: nowrap;
 }
 .m-meta {
-  font-size: 0.72rem;
+  font-size: 0.75rem;
   color: #64748b;
 }
 .m-sub {
@@ -1022,7 +1029,7 @@ onUnmounted(() => {
 .m-act {
   width: 30px;
   height: 30px;
-  font-size: 0.8rem;
+  font-size: 0.875rem;
   border-radius: 8px;
 }
 
@@ -1030,7 +1037,7 @@ onUnmounted(() => {
   background: white;
   color: #0369a1;
   border: none;
-  transition: all 0.3s;
+  transition: 0.3s; transition-property: background, background-color, border-color, box-shadow, color, opacity, transform;
 }
 .btn-add:hover {
   background: #f1f5f9;
@@ -1049,8 +1056,8 @@ onUnmounted(() => {
 }
 
 .btn-refresh-round {
-  width: 42px;
-  height: 42px;
+  width: 34px;
+  height: 34px;
   border-radius: 50%;
   background: white;
   border: 1px solid #e2e8f0;
@@ -1058,7 +1065,7 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   justify-content: center;
-  transition: all 0.3s;
+  transition: 0.3s; transition-property: background, background-color, border-color, box-shadow, color, opacity, transform;
 }
 .btn-refresh-round:hover {
   background: #f1f5f9;
@@ -1108,13 +1115,13 @@ onUnmounted(() => {
   align-items: center;
   justify-content: center;
   color: #cbd5e1;
-  font-size: 1.2rem;
+  font-size: 1.25rem;
 }
 
 .badge-status {
   padding: 4px 12px;
   border-radius: 6px;
-  font-size: 0.65rem;
+  font-size: 0.75rem;
   font-weight: 800;
   text-transform: uppercase;
   display: inline-block;
@@ -1161,7 +1168,7 @@ onUnmounted(() => {
   justify-content: center;
   border: 1px solid #e2e8f0;
   background: white;
-  transition: all 0.2s;
+  transition: 0.2s; transition-property: background, background-color, border-color, box-shadow, color, opacity, transform;
   text-decoration: none;
 }
 .btn-action.edit:hover {
@@ -1195,8 +1202,8 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   justify-content: center;
-  transition: all 0.2s;
-  font-size: 0.85rem;
+  transition: 0.2s; transition-property: background-color, border-color, box-shadow, color, opacity, transform;
+  font-size: 0.875rem;
 }
 .pagination-premium li.active button {
   background: #0ea5e9;
@@ -1221,5 +1228,15 @@ onUnmounted(() => {
     opacity: 1;
     transform: translateY(0);
   }
+}
+</style>
+
+<style>
+/* Не scoped: класс вешается на <html> (см. useHead выше) */
+html.hide-page-scrollbar {
+  scrollbar-width: none;
+}
+html.hide-page-scrollbar::-webkit-scrollbar {
+  display: none;
 }
 </style>

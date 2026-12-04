@@ -339,7 +339,7 @@ onMounted(async () => {
   border-radius: 50px;
   background: #f1f5f9;
   color: #475569;
-  font-size: 0.72rem;
+  font-size: 0.75rem;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -349,7 +349,7 @@ onMounted(async () => {
   display: inline-block;
   padding: 0.1rem 0.5rem;
   border-radius: 6px;
-  font-size: 0.65rem;
+  font-size: 0.75rem;
   font-weight: 800;
   text-transform: uppercase;
 }

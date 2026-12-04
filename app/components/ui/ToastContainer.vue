@@ -33,6 +33,7 @@ const iconFor = (type: string) => {
         <button
           type="button"
           class="mini-toast-close"
+          aria-label="Закрыть уведомление"
           @click="uiStore.removeToast(toast.id)"
         >
           <i class="bi bi-x"></i>
@@ -55,6 +56,30 @@ const iconFor = (type: string) => {
   pointer-events: none;
 }
 
+/* Телефон/планшет: внизу нижнее меню (BottomNav, d-lg-none) с выступающей
+   кнопкой сканера и системная панель Android/iOS — уведомления над ними.
+   Отступ системной панели: env() в браузере, --safe-area-inset-bottom
+   подставляет Capacitor в мобильном приложении (edge-to-edge на Android 15+). */
+@media (max-width: 991.98px) {
+  .mini-toast-stack {
+    left: 12px;
+    right: 12px;
+    width: auto;
+    bottom: calc(
+      84px + max(env(safe-area-inset-bottom, 0px), var(--safe-area-inset-bottom, 0px))
+    );
+    align-items: center;
+  }
+  .mini-toast {
+    width: min(420px, 100%);
+  }
+  /* Над нижним меню уведомление появляется снизу вверх, а не сбоку */
+  .mini-toast-enter-from,
+  .mini-toast-leave-to {
+    transform: translateY(12px);
+  }
+}
+
 .mini-toast {
   pointer-events: auto;
   display: flex;
@@ -65,7 +90,7 @@ const iconFor = (type: string) => {
   padding: 9px 8px 9px 12px;
   box-shadow: 0 4px 18px rgba(15, 23, 42, 0.14);
   border-left: 3px solid #38bdf8;
-  font-size: 0.82rem;
+  font-size: 0.875rem;
   color: #1e293b;
   line-height: 1.35;
 }
@@ -86,7 +111,7 @@ const iconFor = (type: string) => {
 
 .mini-toast-icon {
   flex-shrink: 0;
-  font-size: 0.95rem;
+  font-size: 1rem;
 }
 .mini-toast--success .mini-toast-icon {
   color: #22c55e;
@@ -123,10 +148,10 @@ const iconFor = (type: string) => {
   justify-content: center;
   border: none;
   background: transparent;
-  color: #94a3b8;
+  color: #64748b;
   cursor: pointer;
   border-radius: 50%;
-  font-size: 0.85rem;
+  font-size: 0.875rem;
   transition: background 0.15s, color 0.15s;
 }
 .mini-toast-close:hover {

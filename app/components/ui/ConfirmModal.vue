@@ -15,7 +15,7 @@ const uiStore = useUiStore();
           </h5>
         </div>
         <div class="modal-body p-4 bg-white">
-          <p class="m-0 fs-5">{{ uiStore.confirm.message }}</p>
+          <p class="m-0 fs-5" style="white-space: pre-line">{{ uiStore.confirm.message }}</p>
         </div>
         <div
           class="modal-footer p-4 bg-light d-flex justify-content-end gap-3 rounded-bottom"

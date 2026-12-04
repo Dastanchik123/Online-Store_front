@@ -246,6 +246,37 @@ const isBankLocked = (order) =>
   !!order?.paid_by_bank && order?.payment_status === "paid";
 const bankPaymentLocked = computed(() => isBankLocked(selectedOrder.value));
 
+const addressName = (address) =>
+  [address?.first_name, address?.last_name].filter(Boolean).join(" ").trim();
+
+// Основные данные клиента — из его аккаунта. Если там пусто (или заказ без
+// аккаунта), берём то, что указано в адресе доставки
+const orderClient = computed(() => {
+  const user = selectedOrder.value?.user;
+  const address = selectedOrder.value?.shipping_address;
+  return {
+    name: user?.name || addressName(address),
+    phone: user?.phone || address?.phone || "",
+  };
+});
+
+// Получатель из адреса — только то, что отличается от данных клиента.
+// Телефоны сравниваем по последним 9 цифрам: в адресе номер вводят как
+// угодно (0700..., +996 700...)
+const orderRecipient = computed(() => {
+  const address = selectedOrder.value?.shipping_address;
+  const client = orderClient.value;
+  const name = addressName(address);
+  const phone = address?.phone || "";
+  const tail = (value) => String(value).replace(/\D/g, "").slice(-9);
+  return [
+    name.toLowerCase() === client.name.trim().toLowerCase() ? "" : name,
+    tail(phone) === tail(client.phone) ? "" : phone,
+  ]
+    .filter(Boolean)
+    .join(", ");
+});
+
 const openOrderModal = (order) => {
   selectedOrder.value = JSON.parse(JSON.stringify(order)); 
   isModalOpen.value = true;
@@ -417,9 +448,36 @@ const formatDate = (dateStr) => {
 // обработчик, не трогая канал целиком — он используется и другими
 // подписчиками (тост в layout, своя подписка в кассе).
 const { $echo } = useNuxtApp();
+const { apiFetch } = useApi();
+
+// Печатаем сами, только если заказ с этим id у нас имеет тот же номер, что в
+// уведомлении. В общий Soketi может писать и другая база (тесты, временная
+// копия бэкенда): её заказ id=1 иначе печатал бы чек нашего заказа №1
+const autoPrintNewOrder = async ({ id, order_number }) => {
+  let order;
+  try {
+    order = await apiFetch(`/orders/${id}`, { noCache: true });
+  } catch (error) {
+    console.error("Auto print: order load failed", error);
+    // 404 — такого заказа у нас нет, значит уведомление чужое: печатать нечего
+    if (error?.status === 404) return;
+    uiStore.error(
+      `Чек заказа #${order_number} не напечатан: заказ не загрузился. Напечатайте его из списка.`,
+    );
+    return;
+  }
+  if (!order_number || order?.order_number !== order_number) {
+    console.warn(
+      `Auto print skipped: event ${order_number} does not match order ${id} (${order?.order_number})`,
+    );
+    return;
+  }
+  await printReceipt(order, "thermal");
+};
+
 const onNewOrderPlaced = (e) => {
   fetchOrders();
-  printReceipt(e.id, "thermal");
+  autoPrintNewOrder(e);
 };
 
 // Изменение статуса заказа / статуса оплаты / дат доставки на УЖЕ
@@ -430,10 +488,26 @@ const onOrderStatusUpdated = () => {
   fetchOrders();
 };
 
+// Верх таблицы смещается при раскрытии фильтров, появлении плашек и т.п. —
+// следим за контейнером страницы и пересчитываем высоту, иначе таблица
+// остаётся «обрезанной» по старому замеру
+let layoutObserver = null;
+watch(showAdvancedFilters, async () => {
+  await nextTick();
+  updateTableHeight();
+  // после CSS-анимации раскрытия фильтров
+  setTimeout(updateTableHeight, 350);
+});
+
 onMounted(() => {
   fetchOrders();
   if (import.meta.client) {
     window.addEventListener("resize", updateTableHeight);
+    if (typeof ResizeObserver !== "undefined") {
+      layoutObserver = new ResizeObserver(() => updateTableHeight());
+      layoutObserver.observe(document.body);
+    }
+    setTimeout(updateTableHeight, 300);
     initPrinter();
     if ($echo) {
       $echo
@@ -447,6 +521,7 @@ onMounted(() => {
 onUnmounted(() => {
   if (import.meta.client) {
     window.removeEventListener("resize", updateTableHeight);
+    layoutObserver?.disconnect();
     if ($echo) {
       $echo
         .private("admin.orders")
@@ -733,7 +808,7 @@ onUnmounted(() => {
                   <div
                     v-if="order.payment_method"
                     class="x-small text-muted mt-1 opacity-75"
-                    style="font-size: 0.65rem"
+                    style="font-size: 0.75rem"
                   >
                     <i
                       :class="order.paid_by_bank ? 'bi bi-bank me-1' : 'bi bi-wallet2 me-1'"
@@ -750,7 +825,7 @@ onUnmounted(() => {
                   <div
                     v-if="order.is_debt && order.remaining_amount > 0"
                     class="text-danger small fw-bold mt-1"
-                    style="font-size: 0.65rem"
+                    style="font-size: 0.75rem"
                   >
                     Долг: {{ formatPrice(order.remaining_amount) }}
                   </div>
@@ -807,7 +882,7 @@ onUnmounted(() => {
       <nav>
         <ul class="pagination-premium mb-0">
           <li :class="{ disabled: orders.current_page <= 1 }">
-            <button @click="changePage(orders.current_page - 1)">
+            <button aria-label="Предыдущая страница" @click="changePage(orders.current_page - 1)">
               <i class="bi bi-chevron-left"></i>
             </button>
           </li>
@@ -822,7 +897,7 @@ onUnmounted(() => {
             <button @click="changePage(page)">{{ page }}</button>
           </li>
           <li :class="{ disabled: orders.current_page >= orders.last_page }">
-            <button @click="changePage(orders.current_page + 1)">
+            <button aria-label="Следующая страница" @click="changePage(orders.current_page + 1)">
               <i class="bi bi-chevron-right"></i>
             </button>
           </li>
@@ -857,7 +932,7 @@ onUnmounted(() => {
                 <option value="cancelled">❌ Отменен</option>
                 <option value="refunded">↩️ Возврат</option>
               </select>
-              <div class="text-muted" style="font-size: 0.65rem">
+              <div class="text-muted" style="font-size: 0.75rem">
                 <i class="bi bi-info-circle me-1"></i>
                 Отмена или возврат автоматически возвращают товар на склад.
               </div>
@@ -904,7 +979,7 @@ onUnmounted(() => {
               <div
                 v-if="bankPaymentLocked"
                 class="text-success mt-2"
-                style="font-size: 0.7rem"
+                style="font-size: 0.75rem"
               >
                 <i class="bi bi-bank me-1"></i>
                 Оплачено через банк (QR GoPay) — изменить нельзя. Для
@@ -913,7 +988,7 @@ onUnmounted(() => {
               <div
                 v-else-if="selectedOrder.paid_by_bank"
                 class="text-warning mt-2"
-                style="font-size: 0.7rem"
+                style="font-size: 0.75rem"
               >
                 <i class="bi bi-exclamation-triangle me-1"></i>
                 Банк подтвердил оплату, но статус снят вручную — отметьте
@@ -948,7 +1023,7 @@ onUnmounted(() => {
                     <div class="small fw-bold">
                       {{ item.product_name || "Товар #" + item.product_id }}
                     </div>
-                    <div class="text-muted" style="font-size: 0.65rem">
+                    <div class="text-muted" style="font-size: 0.75rem">
                       {{ formatPrice(item.price) }} / шт.
                     </div>
                   </td>
@@ -1034,32 +1109,57 @@ onUnmounted(() => {
             >
               Адрес доставки
             </h6>
-            <div
-              class="p-3 bg-white border shadow-sm rounded-4 h-100"
-              v-if="selectedOrder.shipping_address"
-            >
+            <div class="p-3 bg-white border shadow-sm rounded-4 h-100">
               <div class="fw-bold mb-1 text-dark">
-                {{ selectedOrder.shipping_address.first_name }}
-                {{ selectedOrder.shipping_address.last_name }}
+                <NuxtLink
+                  v-if="selectedOrder.user?.id"
+                  :to="`/admin/users/${selectedOrder.user.id}`"
+                  class="btn btn-sm btn-outline-primary rounded-pill fw-bold px-3"
+                  title="Открыть страницу клиента"
+                  @click="isModalOpen = false"
+                >
+                  <i class="bi bi-person me-2"></i
+                  >{{ orderClient.name || "Клиент" }}
+                  <i class="bi bi-box-arrow-up-right ms-2 small"></i>
+                </NuxtLink>
+                <template v-else>
+                  <i class="bi bi-person me-2"></i
+                  >{{ orderClient.name || "Клиент не указан" }}
+                </template>
               </div>
-              <div class="text-muted small mb-2">
-                <i class="bi bi-geo-alt me-2"></i
-                >{{ selectedOrder.shipping_address.address_line_1 }}
+              <div class="small fw-bold mb-2">
+                <i class="bi bi-telephone me-2 text-primary"></i>
+                <a
+                  v-if="orderClient.phone"
+                  :href="'tel:' + orderClient.phone"
+                  class="text-decoration-none"
+                  >{{ orderClient.phone }}</a
+                >
+                <span v-else class="text-muted">Телефон не указан</span>
               </div>
-              <div class="text-muted small mb-2">
-                <i class="bi bi-building me-2"></i
-                >{{ selectedOrder.shipping_address.city }}
-              </div>
-              <div class="text-primary small fw-bold">
-                <i class="bi bi-telephone me-2"></i
-                >{{ selectedOrder.shipping_address.phone }}
-              </div>
-            </div>
-            <div
-              v-else
-              class="p-3 text-center bg-light rounded-4 border h-100 d-flex align-items-center justify-content-center text-muted small"
-            >
-              Адрес не указан
+              <template v-if="selectedOrder.shipping_address">
+                <div
+                  v-if="selectedOrder.shipping_address.address_line_1"
+                  class="text-muted small mb-2"
+                >
+                  <i class="bi bi-geo-alt me-2"></i
+                  >{{ selectedOrder.shipping_address.address_line_1 }}
+                </div>
+                <div
+                  v-if="selectedOrder.shipping_address.city"
+                  class="text-muted small mb-2"
+                >
+                  <i class="bi bi-building me-2"></i
+                  >{{ selectedOrder.shipping_address.city }}
+                </div>
+                <div
+                  v-if="orderRecipient"
+                  class="text-muted small border-top pt-2"
+                >
+                  Получатель: {{ orderRecipient }}
+                </div>
+              </template>
+              <div v-else class="text-muted small">Адрес не указан</div>
             </div>
           </div>
           <div class="col-md-6">
@@ -1171,7 +1271,7 @@ onUnmounted(() => {
               <tr v-for="item in returnItemsSelection" :key="item.id">
                 <td>
                   <div class="small fw-bold">{{ item.product_name }}</div>
-                  <div class="text-muted" style="font-size: 10px">
+                  <div class="text-muted" style="font-size: 0.75rem">
                     {{ formatPrice(item.price) }}
                   </div>
                 </td>
@@ -1242,7 +1342,7 @@ onUnmounted(() => {
   background: #f8fafc;
   padding: 16px;
   color: #64748b;
-  font-size: 0.72rem;
+  font-size: 0.75rem;
   font-weight: 800;
   text-transform: uppercase;
   letter-spacing: 0.5px;
@@ -1250,7 +1350,7 @@ onUnmounted(() => {
 
 .transaction-row {
   cursor: pointer;
-  transition: all 0.2s;
+  transition: 0.2s; transition-property: background-color, border-color, box-shadow, color, opacity, transform;
 }
 .transaction-row:hover {
   background-color: #f1f5f9;
@@ -1259,7 +1359,7 @@ onUnmounted(() => {
 .badge-modern-status {
   padding: 6px 14px;
   border-radius: 50px;
-  font-size: 0.7rem;
+  font-size: 0.75rem;
   font-weight: 700;
   display: inline-block;
 }
@@ -1309,7 +1409,7 @@ onUnmounted(() => {
 }
 .quick-status-dropdown .dropdown-item {
   border-radius: 8px;
-  font-size: 0.85rem;
+  font-size: 0.875rem;
   padding: 7px 10px;
 }
 .quick-status-dropdown .dropdown-item.active,
@@ -1333,7 +1433,7 @@ onUnmounted(() => {
 .badge-mini {
   padding: 2px 8px;
   border-radius: 4px;
-  font-size: 0.6rem;
+  font-size: 0.75rem;
   font-weight: 800;
   display: inline-block;
   margin-top: 4px;
@@ -1358,8 +1458,8 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   justify-content: center;
-  transition: all 0.2s;
-  font-size: 0.85rem;
+  transition: 0.2s; transition-property: background-color, border-color, box-shadow, color, opacity, transform;
+  font-size: 0.875rem;
 }
 .pagination-premium li.active button {
   background: #4f46e5;
@@ -1394,7 +1494,7 @@ onUnmounted(() => {
   left: 12px;
   opacity: 0.65;
   pointer-events: none;
-  font-size: 0.9rem;
+  font-size: 0.875rem;
 }
 .search-pill .form-control,
 .search-pill .form-select {
@@ -1405,7 +1505,7 @@ onUnmounted(() => {
   background-color: transparent;
   color: #fff;
   box-shadow: none !important;
-  font-size: 0.85rem;
+  font-size: 0.875rem;
 }
 .search-pill .form-control::placeholder {
   color: rgba(255, 255, 255, 0.65);
@@ -1469,7 +1569,7 @@ onUnmounted(() => {
 
 .luxury-select {
   cursor: pointer;
-  font-size: 0.85rem;
+  font-size: 0.875rem;
   font-weight: 500;
   padding-right: 30px !important;
   text-overflow: ellipsis;
@@ -1507,7 +1607,7 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   justify-content: center;
-  transition: all 0.3s;
+  transition: 0.3s; transition-property: background, background-color, border-color, box-shadow, color, opacity, transform;
 }
 .btn-white-glass:hover {
   background: rgba(255, 255, 255, 0.2);

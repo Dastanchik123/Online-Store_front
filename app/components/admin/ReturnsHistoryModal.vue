@@ -141,7 +141,7 @@ watch(
           />
         </div>
         <div class="col-md-1">
-          <button class="btn btn-outline-secondary w-100" @click="fetchReturns">
+          <button aria-label="Обновить" class="btn btn-outline-secondary w-100" @click="fetchReturns">
             <i class="bi bi-arrow-clockwise"></i>
           </button>
         </div>
@@ -275,6 +275,6 @@ watch(
   justify-content: center;
 }
 .x-small {
-  font-size: 0.65rem;
+  font-size: 0.75rem;
 }
 </style>

@@ -31,3 +31,11 @@ android/app/build
 # electron-builder output
 release
 electron-app
+
+# Firebase (push)
+android/app/google-services.json
+ios/App/App/GoogleService-Info.plist
+
+
+# Vercel build output
+.vercel

@@ -2,6 +2,9 @@ import { useUiStore } from "~/stores/ui";
 import { useSettings } from "./useSettings";
 import { isThermalPrinterSupported, useThermalPrinter } from "./useThermalPrinter";
 import JsBarcode from "jsbarcode";
+import { assertLabelTemplateKind, getLabelTemplateKind, type LabelKind } from "~/utils/labelTemplateKind";
+// Шаблон чека — общий для веб-кассы и Windows-кассы (Kassa-WPF), см. utils/receiptTemplate.js
+import { escapeHtml, generateReceiptHtml } from "~/utils/receiptTemplate";
 
 interface ElectronPrinter {
   name: string;
@@ -70,7 +73,8 @@ interface RichLabelElement {
 interface RichLabelTemplate {
   id?: string;
   name?: string;
-  role?: string; // "price_tag" | "barcode" | "none" — определяет раскладку при печати
+  kind?: LabelKind; // тип шаблона (ценник/этикетка) — определяет раскладку и что им можно печатать
+  role?: string; // "price_tag" | "barcode" | "weighted" | "none" — основной шаблон своего типа
   width: number;
   height: number;
   elements: RichLabelElement[];
@@ -115,6 +119,10 @@ const adaptProductForRichLabel = (
     country: "",
   };
 };
+
+// Вес для подписи под штрихкодом весового товара: всегда 3 знака — «1,000 кг», «1,500 кг».
+const formatWeightCaption = (kg: number): string =>
+  `${(Number(kg) || 0).toLocaleString("ru-RU", { minimumFractionDigits: 3, maximumFractionDigits: 3 })} кг`;
 
 const formatRichNumber = (n: number): string => {
   n = Number(n) || 0;
@@ -182,6 +190,8 @@ const buildRichElementContentHTML = (el: RichLabelElement, product: any, setting
     case "weight": {
       const w = Number(product.weight) || 0;
       if (!w) return "";
+      // Вес печатается под штрихкодом — отдельный элемент шаблона не дублирует его
+      if (product.weightOnBarcode) return "";
       return escapeHtml((el.props?.prefix || "") + formatRichNumber(w) + " " + (product.unit || "кг"));
     }
     case "custom_text":
@@ -204,6 +214,8 @@ const renderRichLabelBody = (template: RichLabelTemplate, product: any, settings
   wrap.style.overflow = "hidden";
   wrap.style.flexShrink = "0";
 
+  const weightOnBarcode = (template.elements || []).some((e) => e.type === "barcode");
+  product = { ...product, weightOnBarcode };
   (template.elements || []).forEach((el) => {
     const node = document.createElement("div");
     node.style.position = "absolute";
@@ -245,6 +257,23 @@ const renderRichLabelBody = (template: RichLabelTemplate, product: any, settings
       (svg as any).style.height = "100%";
       (svg as any).style.display = "block";
       node.appendChild(svg as any);
+      // Весовой товар: под штрихкодом подпись с весом в килограммах
+      const weightKg = Number(product.weight) || 0;
+      if (weightKg > 0) {
+        // Подпись целиком внутри блока штрихкода: высота и шрифт подгоняются под его размер
+        const captionMm = Math.min(3.6, el.h * 0.35);
+        const PX_PER_MM = 3.78;
+        const fontPx = Math.max(5, Math.min(captionMm * PX_PER_MM * 0.8, (el.w * PX_PER_MM) / (10 * 0.62)));
+        node.style.display = "flex";
+        node.style.flexDirection = "column";
+        (svg as any).style.flex = "1 1 auto";
+        (svg as any).style.minHeight = "0";
+        (svg as any).style.height = `calc(100% - ${captionMm}mm)`;
+        const caption = document.createElement("div");
+        caption.textContent = formatWeightCaption(weightKg);
+        caption.style.cssText = `width:100%;height:${captionMm}mm;line-height:${captionMm}mm;flex:0 0 auto;text-align:center;font:800 ${fontPx.toFixed(1)}px Arial,sans-serif;color:#000;white-space:nowrap;overflow:hidden;`;
+        node.appendChild(caption);
+      }
       const value = String(product.barcode || "").trim();
       try {
         if (!value) throw new Error("нет кода");
@@ -380,21 +409,27 @@ const wrapRichLabelPagesGrid = (
 // 80мм, смотря что выбрал пользователь), штрихкод — по одному экземпляру
 // на страницу (размер страницы = размер этикетки, уже само по себе подходит
 // и под рулонный принтер).
+// expectedKind — что именно печатают (ценники или этикетки): шаблон другого
+// типа печатать нельзя, бросается LabelKindMismatchError.
 const buildRichLabelHtml = (
-  richTpl: RichLabelTemplate & { role?: string },
+  richTpl: RichLabelTemplate,
   items: Array<{ product: any; qty: number; override?: { barcodeValue?: string; weightKg?: number } }>,
   settings: any,
-  paperMode: "a4" | "roll80" = "a4"
+  paperMode: "a4" | "roll80",
+  expectedKind: LabelKind
 ) => {
+  assertLabelTemplateKind(richTpl, expectedKind);
   const instances: string[] = [];
   items.forEach(({ product, qty, override }) => {
     const body = renderRichLabelBody(richTpl, adaptProductForRichLabel(product, override), settings);
     for (let i = 0; i < Math.max(1, qty); i++) instances.push(body);
   });
 
-  if (richTpl.role === "price_tag") {
+  if (getLabelTemplateKind(richTpl) === "price_tag") {
     const opts = paperMode === "roll80"
-      ? { paperWidthMm: 80, marginMm: 3, gapMm: 2 }
+      // 72мм — область печати XP-80: у драйвера все форматы «80(72.1) x …» шириной 72мм,
+      // лист 80мм обрезался справа (см. receiptPrinter.cjs)
+      ? { paperWidthMm: 72, marginMm: 2, gapMm: 2 }
       : { paperWidthMm: 210, paperHeightMm: 297, marginMm: 8, gapMm: 3 };
     const { html, pageHeightMm } = wrapRichLabelPagesGrid(instances, richTpl, opts);
     return { html, pageWidthMm: opts.paperWidthMm, pageHeightMm };
@@ -406,62 +441,13 @@ if (typeof window !== "undefined") {
   activePrinter.value = localStorage.getItem("selected_printer") || "";
 }
 
-// Данные заказа (название товара, имя покупателя, название магазина) приходят
-// из БД, куда их мог ввести кто угодно (создание товара, регистрация, настройки) —
-// без экранирования это XSS при печати/просмотре чека через v-html.
-const escapeHtml = (value: unknown): string =>
-  String(value ?? "").replace(/[&<>"']/g, (c) => ({
-    "&": "&amp;",
-    "<": "&lt;",
-    ">": "&gt;",
-    '"': "&quot;",
-    "'": "&#39;",
-  })[c] as string);
-
-// Общая база чека для термоленты 80мм (203 dpi, 8 точек/мм).
-// - Ширина ровно 72мм (область печати) по центру ленты, border-box: раньше
-//   72мм + поля = 82мм, и драйвер ужимал весь чек — текст мельчал и плыл.
-// - Только чистый #000: серый драйвер/порог превращают в рваный растр.
-// - Tahoma: хинтованный под низкое разрешение шрифт с узкими цифрами и
-//   полной кириллицей (включая ң/ө/ү). У него есть только 400 и 700, поэтому
-//   жирность задаём ровно этими значениями — 500/600 выглядели бы как 700.
-// - Минимум 11–12px (≈23–25 точек по высоте): мельче тонкие штрихи на
-//   термоголовке пропадают. Обычный текст 400, всё, что ищут глазами
-//   (суммы, итог, номер чека), — 700.
-// - Без курсива: наклонные штрихи на 203 dpi рассыпаются «лесенкой».
-// - @page задаёт только поля; высоту ленты под фактический чек проставляет
-//   код печати (Electron — main-процесс, браузер — printViaBrowser).
-const RECEIPT_BASE_CSS = `
-  @page { margin: 0; }
-  :root { color-scheme: light only; }
-  * { box-sizing: border-box; }
-  html, body { margin: 0; padding: 0; background: #fff; }
-  body {
-    /* Не margin: 0 auto: если браузер/драйвер дал лист A4, чек уезжал к его
-       центру, а термоголовка печатает только левые 72мм. Отступ 4мм (центр
-       ленты 80мм) — только когда лист ровно 80мм (Electron); на окне растра
-       72мм и на широком листе браузера — 0, иначе обрезался правый край. */
-    width: 72mm;
-    margin: 0 0 0 max(0mm, min(calc((100% - 72mm) / 2), calc(4mm - (100% - 80mm))));
-    padding: 0 0 2mm;
-    font-family: Tahoma, Verdana, "DejaVu Sans", Arial, sans-serif;
-    font-size: 13px; font-weight: 400; line-height: 1.3; color: #000;
-    -webkit-print-color-adjust: exact; print-color-adjust: exact;
-  }
-  .center { text-align: center; }
-  .bold { font-weight: 700; }
-  table { width: 100%; border-collapse: collapse; }
-`;
+// Шаблон чека, его CSS (лента 80мм) и escapeHtml — в utils/receiptTemplate.js.
 
 // Сетка точек принтера: 576 точек на 72мм → 1 точка = 0.125мм.
 // QR и штрихкод строим в этих единицах, чтобы модуль был целым числом точек
 // (дробный модуль после растеризации даёт полосы разной ширины — сканер
 // такие коды не читает).
 const DOT_MM = 0.125;
-
-// Суммы в чеке: 1,034.00 — запятая между тысячами, две цифры копеек
-const formatReceiptMoney = (n: unknown): string =>
-  (Number(n) || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 const buildQrSvg = async (text: string, moduleDots = 6) => {
   const QRCode = (await import("qrcode")).default;
@@ -501,16 +487,8 @@ const buildBarcodeSvg = (value: string, moduleDots = 3, heightMm = 12) => {
   return new XMLSerializer().serializeToString(svgEl);
 };
 
-// QR электронной копии чека: {receipt_public_url из настроек}/receipt/{uuid}.
-// В шаблоне чека (и в серверном thermal_receipt.blade.php) стоит только
-// метка с адресом, а сам QR подставляет injectReceiptQr перед печатью —
-// через buildQrSvg, с модулем ровно в точки термоголовки.
-const receiptQrPlaceholder = (order: any, settings: any): string => {
-  const base = String(settings?.receipt_public_url || "").trim().replace(/\/+$/, "");
-  if (!base || !/^https?:\/\//i.test(base) || !order?.uuid) return "";
-  return `<div class="receipt-qr" data-url="${escapeHtml(`${base}/receipt/${order.uuid}`)}"></div>`;
-};
-
+// Метку QR (receiptQrPlaceholder) ставит общий шаблон utils/receiptTemplate.js, а сам QR
+// подставляется здесь перед печатью — через buildQrSvg, с модулем ровно в точки термоголовки.
 const injectReceiptQr = async (html: string): Promise<string> => {
   const match = /<div class="receipt-qr" data-url="([^"]+)"><\/div>/.exec(html);
   if (!match) return html;
@@ -522,19 +500,6 @@ const injectReceiptQr = async (html: string): Promise<string> => {
     match[0],
     `<div style="margin-top: 4mm;">${svg}<div class="center" style="font-size: 12px; margin-top: 1.5mm;"><b>Электронная копия чека</b><br>наведите камеру телефона на QR</div></div>`,
   );
-};
-
-// В браузере (окно печати Chrome/WebView) высоту листа тоже подгоняем под
-// чек: без @page size Chrome берёт A4 и ужимает ленту под «размер страницы».
-const fitRollPageSize = (doc: Document) => {
-  const meta = doc.querySelector('meta[name="print-roll-width-mm"]');
-  if (!meta) return;
-  const widthMm = Number(meta.getAttribute("content")) || 80;
-  const heightPx = Math.max(doc.documentElement.scrollHeight, doc.body?.scrollHeight || 0);
-  const heightMm = Math.ceil((heightPx * 25.4) / 96) + 2;
-  const style = doc.createElement("style");
-  style.textContent = `@page { size: ${widthMm}mm ${heightMm}mm; margin: 0; }`;
-  doc.head.appendChild(style);
 };
 
 // Высота чека в мм при заданной ширине листа — для старых exe без канала
@@ -643,7 +608,7 @@ export const usePrinter = () => {
       });
       return;
     }
-    printViaBrowser(html);
+    printViaBrowser(html, { pageWidthMm: opts.pageWidthMm, pageHeightMm: opts.pageHeightMm });
   };
 
   const fetchPrinters = async () => {
@@ -822,6 +787,11 @@ export const usePrinter = () => {
     return `${int.replace(/\B(?=(\d{3})+(?!\d))/g, " ")}.${frac}`;
   };
 
+  // Весовые остатки дробные, и сложение даёт хвост вида 10401.099999999999 —
+  // округляем до граммов (3 знака, как хранится остаток)
+  const sumStock = (products: any[]): number =>
+    Math.round(products.reduce((s, p) => s + Number(p.stock_quantity || 0), 0) * 1000) / 1000;
+
   // Отчёт по остаткам товаров — рендерится и печатается прямо в браузере
   // (Ctrl+P → "Сохранить как PDF"), без похода на бэкенд: тот же dompdf на
   // 1000+ товарах упирался в memory_limit и падал (см. laravel.log). Вёрстка
@@ -856,7 +826,7 @@ export const usePrinter = () => {
 
     const totalPurchase = products.reduce((s, p) => s + Number(p.purchase_price || 0) * Number(p.stock_quantity || 0), 0);
     const totalSale = products.reduce((s, p) => s + Number(p.price || 0) * Number(p.stock_quantity || 0), 0);
-    const totalStock = products.reduce((s, p) => s + Number(p.stock_quantity || 0), 0);
+    const totalStock = sumStock(products);
 
     const dateStr = new Date().toLocaleString("ru-RU", {
       day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit",
@@ -935,7 +905,7 @@ export const usePrinter = () => {
         <div class="summary">
           Общая стоимость закупа: ${formatReportMoney(totalPurchase)} с
           <br>
-          Ожидаемая выручка: ${formatReportMoney(totalSale)} с
+          Сумма: ${formatReportMoney(totalSale)} с
         </div>
 
         <div style="margin-top: 50px; font-size: 8px; color: #bdc3c7; text-align: center;">
@@ -963,7 +933,7 @@ export const usePrinter = () => {
     pdfMake.vfs = fonts.pdfMake?.vfs || fonts.vfs || fonts;
 
     const totalSale = products.reduce((s, p) => s + Number(p.price || 0) * Number(p.stock_quantity || 0), 0);
-    const totalStock = products.reduce((s, p) => s + Number(p.stock_quantity || 0), 0);
+    const totalStock = sumStock(products);
     const now = new Date();
     const dateStr = now.toLocaleString("ru-RU", {
       day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit",
@@ -1047,7 +1017,7 @@ export const usePrinter = () => {
           },
         },
         {
-          text: `Ожидаемая выручка: ${formatReportMoney(totalSale)} с`,
+          text: `Сумма: ${formatReportMoney(totalSale)} с`,
           alignment: "right", bold: true, fontSize: 10, margin: [0, 12, 0, 0],
         },
         {
@@ -1067,130 +1037,6 @@ export const usePrinter = () => {
     });
   };
 
-  const generateReceiptHtml = (order: any, settings: any = {}) => {
-    const itemsHtml = order.items.map((item: any) => {
-      const itemUnit = item.is_package
-        ? (item.product?.package_unit || item.product?.unit || item.unit || "шт")
-        : (item.product?.unit || item.unit || "шт");
-      return `
-      <tr>
-        <td class="item-name">${escapeHtml(item.product_name || item.name)}</td>
-        <td class="num" style="text-align: center;">${parseFloat(item.quantity) || 0}</td>
-        <td class="num" style="padding-left: 2mm; width: 1%;">${escapeHtml(itemUnit)}</td>
-        <td class="num" style="text-align: right; padding-left: 1.5mm;">${Math.round(item.price)}</td>
-        <td class="num sum">${Math.round(item.price * item.quantity)}</td>
-      </tr>
-    `;
-    }).join('');
-
-    const shopName = escapeHtml(settings.receipt_title || settings.site_name || 'МОЙ МАГАЗИН');
-    // Дата заказа, а не печати: при повторной печати чек не «молодеет»
-    const createdAt = order.created_at ? new Date(order.created_at) : new Date();
-    const dateStr = (isNaN(createdAt.getTime()) ? new Date() : createdAt).toLocaleString('ru-RU');
-    const orderNum = escapeHtml(order.order_number || 'OFF-LINE');
-
-    // cash_received — наличная часть без сдачи, transfer_received — QR/безнал,
-    // change_amount — сдача (хранится в заказе на сервере). «Наличные» в чеке — сколько покупатель
-    // внёс: часть оплаты + сдача. Нет полей оплаты — вся сумма наличными.
-    const total = Number(order.total || order.total_amount || 0);
-    const hasPayment = order.cash_received !== undefined || order.transfer_received !== undefined;
-    const cashless = Number(order.transfer_received || 0);
-    const change = Number(order.change_amount || 0);
-    const cash = (hasPayment ? Number(order.cash_received || 0) : total) + change;
-
-    // Онлайн-заказ печатается тем же чеком, что и касса, но вместо
-    // «наличные/сдача» (их у заказа с сайта нет) — кому и куда отдать и как
-    // он платит: этот чек кладут в пакет при сборке и выдаче
-    const isOnline = order.channel === 'online';
-    const addr = order.shipping_address || order.shippingAddress || null;
-    const customerName = [addr?.first_name, addr?.last_name].filter(Boolean).join(' ') || order.user?.name || '';
-    // Номер в адресе бывает без кода страны («555123456») — дописываем +996
-    const rawPhone = String(addr?.phone || order.user?.phone || '').trim();
-    const customerPhone = /^\d{9}$/.test(rawPhone) ? `+996 ${rawPhone}` : rawPhone;
-    const address = [addr?.address_line_1, addr?.address_line_2, addr?.city].filter(Boolean).join(', ');
-    const shipping = Number(order.shipping_cost || 0);
-    const paymentLabels: Record<string, string> = {
-      cash: 'При получении',
-      mbank: 'QR (MBank)',
-      qr: 'QR (MBank)',
-      transfer: 'Перевод',
-      card: 'Картой',
-    };
-    const paymentText = paymentLabels[order.payment_method] || order.payment_method || 'Не указан';
-    const paidText = order.payment_status === 'paid' ? 'Оплачен' : 'Не оплачен';
-    const infoRow = (label: string, value: string) =>
-      value ? `<div class="info-row"><span>${label}</span><span>${escapeHtml(value)}</span></div>` : '';
-
-    const customerHtml = isOnline && (customerName || customerPhone || address)
-      ? `${infoRow('Покупатель', customerName)}${infoRow('Телефон', customerPhone)}${infoRow('Адрес', address)}<div class="divider"></div>`
-      : '';
-    // Самообслуживание принимает только QR (GoPay): полей наличных у заказа нет,
-    // и без этой ветки вся сумма печаталась как «Наличные» со сдачей 0
-    const isSelfService = order.channel === 'self_service';
-    const paymentHtml = isOnline
-      ? `${infoRow('Оплата', paymentText)}${infoRow('Статус', paidText)}`
-      : isSelfService
-      ? `<div class="pay-row"><span>Безналичные (QR)</span><span>${formatReceiptMoney(total)}</span></div>`
-      : `<div class="pay-row"><span>Наличные</span><span>${formatReceiptMoney(cash)}</span></div>
-        <div class="pay-row"><span>Безналичные</span><span>${formatReceiptMoney(cashless)}</span></div>
-        <div class="pay-row"><span>Сдача</span><span>${formatReceiptMoney(change)}</span></div>`;
-    const notesHtml = isOnline && order.notes
-      ? `<div class="divider"></div><div class="note">Комментарий: ${escapeHtml(order.notes)}</div>`
-      : '';
-
-    return `
-      <!DOCTYPE html>
-      <html>
-      <head>
-        <meta charset="utf-8">
-        <meta name="print-roll-width-mm" content="80">
-        <style>${RECEIPT_BASE_CSS}
-          .divider { border-top: 1px dashed #000; margin: 2mm 0; }
-          th { text-align: left; border-bottom: 1px solid #000; font-size: 11px; font-weight: 700; padding-bottom: 0.5mm; }
-          td { padding: 1mm 0; vertical-align: top; }
-          .item-name { font-size: 13px; font-weight: 400; overflow-wrap: anywhere; padding-right: 1mm; }
-          .num { font-size: 13px; white-space: nowrap; }
-          .sum { text-align: right; font-weight: 700; padding-left: 1.5mm; }
-          .total-row { display: flex; justify-content: space-between; align-items: baseline; font-size: 26px; font-weight: 700; line-height: 1.2; margin-bottom: 1mm; }
-          .pay-row { display: flex; justify-content: space-between; font-size: 13px; }
-          .info-row { display: flex; justify-content: space-between; gap: 2mm; font-size: 13px; }
-          .info-row span:last-child { text-align: right; overflow-wrap: anywhere; font-weight: 700; }
-          .note { font-size: 12px; overflow-wrap: anywhere; }
-        </style>
-      </head>
-      <body>
-        <div class="center">
-          <div style="font-size: 20px; font-weight: 700; line-height: 1.15;">${shopName}</div>
-          <div style="font-size: 12px; margin-top: 1mm;">${dateStr}</div>
-          <div style="font-size: 13px; font-weight: 700;">ЧЕК №: ${orderNum}</div>
-        </div>
-        <div class="divider"></div>
-        ${customerHtml}
-        <table>
-          <thead>
-            <tr><th>Товар</th><th>Кол</th><th style="white-space: nowrap; width: 1%; padding-left: 2mm;">Ед.</th><th style="text-align: right; padding-left: 1.5mm;">Цена</th><th style="text-align: right; padding-left: 1.5mm;">Сумма</th></tr>
-          </thead>
-          <tbody>${itemsHtml}</tbody>
-        </table>
-        <div class="divider"></div>
-        ${order.discount > 0 ? `<div class="pay-row"><span>Скидка</span><span>-${formatReceiptMoney(order.discount)}</span></div>` : ''}
-        ${isOnline && shipping > 0 ? `<div class="pay-row"><span>Доставка</span><span>${formatReceiptMoney(shipping)}</span></div>` : ''}
-        <div class="total-row">
-          <span>ИТОГО:</span>
-          <span>${formatReceiptMoney(total)}</span>
-        </div>
-        ${paymentHtml}
-        ${notesHtml}
-        <div class="divider"></div>
-        <div class="center" style="font-size: 12px; margin-top: 4mm;">
-          СПАСИБО ЗА ПОКУПКУ!<br>Товар обмену и возврату подлежит<br>в течение 14 дней при наличии чека
-        </div>
-        <div style="margin-top: 4mm; border-bottom: 2px solid #000;"></div>
-        ${receiptQrPlaceholder(order, settings)}
-      </body>
-      </html>
-    `;
-  };
 
   const makeBarcodeSvg = (sku: string, height: number) => {
     if (!sku || typeof document === "undefined") return "";
@@ -1319,7 +1165,7 @@ export const usePrinter = () => {
     if (!template) {
       const richTpl = parseRichTemplate(settings?.label_active_template_price_tag);
       if (richTpl) {
-        return buildRichLabelHtml(richTpl, [{ product, qty }], settings).html;
+        return buildRichLabelHtml(richTpl, [{ product, qty }], settings, "a4", "price_tag").html;
       }
     }
     const tpl = template
@@ -1358,7 +1204,7 @@ export const usePrinter = () => {
       <div class="lbl-page">
         <div class="lbl-name">${name}</div>
         ${weightLine}
-        <div class="lbl-barcode">${barcodeSvg}</div>
+        <div class="lbl-barcode">${barcodeSvg}${weightKg ? `<div class="lbl-barcode-kg">${formatWeightCaption(weightKg)}</div>` : ""}</div>
         <div class="lbl-bottom">
           <span class="lbl-sku">${code}</span>
           <span class="lbl-price">${weightKg ? price.toFixed(2) : formatRichNumber(price)} ${currency}</span>
@@ -1391,6 +1237,7 @@ export const usePrinter = () => {
         }
         .lbl-weight { font-size: 8px; font-weight: 600; margin: 0.5mm 0; }
         .lbl-barcode svg { display: block; width: 100%; height: 10mm; }
+        .lbl-barcode-kg { text-align: center; font-size: 10px; font-weight: 800; line-height: 1.1; }
         .lbl-bottom { display: flex; justify-content: space-between; align-items: baseline; }
         .lbl-sku { font-size: 8px; }
         .lbl-price { font-weight: 800; font-size: 11px; }
@@ -1411,7 +1258,7 @@ export const usePrinter = () => {
     if (!template) {
       const richTpl = parseRichTemplate(settings.value?.label_active_template_barcode);
       if (richTpl) {
-        return buildRichLabelHtml(richTpl, [{ product, qty, override }], settings.value).html;
+        return buildRichLabelHtml(richTpl, [{ product, qty, override }], settings.value, "a4", "barcode").html;
       }
     }
     const tpl = template ? { ...DEFAULT_BARCODE_TEMPLATE, ...template } : parseTemplate(settings.value?.label_template_barcode, DEFAULT_BARCODE_TEMPLATE);
@@ -1424,29 +1271,45 @@ export const usePrinter = () => {
   // отдельной странице печати ценников) — каждая позиция может иметь своё
   // количество копий, шаблон и размер общие для всей партии.
   const printLabelBatch = async (
-    items: Array<{ product: any; qty: number }>,
-    opts: { type?: "price_tag" | "barcode"; printerName?: string; template?: RichLabelTemplate; paperMode?: "a4" | "roll80" } = {}
-  ) => {
-    const { type = "price_tag", printerName, template: explicitTemplate, paperMode = "a4" } = opts;
+    items: Array<{ product: any; qty: number; override?: { barcodeValue?: string; weightKg?: number } }>,
+    opts: { type: LabelKind; printerName?: string; template?: RichLabelTemplate; paperMode?: "a4" | "roll80" }
+  ): Promise<boolean> => {
+    const { type, printerName, template: explicitTemplate, paperMode = "a4" } = opts;
     try {
+      // Что печатаем — обязательно: по нему проверяется тип шаблона
+      if (type !== "price_tag" && type !== "barcode" && type !== "weighted") {
+        throw new Error("Не указано, что печатать — ценники или этикетки");
+      }
       // Явно выбранный на странице печати шаблон имеет приоритет; если его нет —
       // берём тот, что помечен активной ролью в редакторе (обратная совместимость).
-      const richKey = type === "barcode" ? "label_active_template_barcode" : "label_active_template_price_tag";
-      const richTpl = explicitTemplate || parseRichTemplate(settings.value?.[richKey]);
+      const richKey =
+        type === "weighted"
+          ? "label_active_template_weighted"
+          : type === "barcode"
+            ? "label_active_template_barcode"
+            : "label_active_template_price_tag";
+      let richTpl = explicitTemplate || parseRichTemplate(settings.value?.[richKey]);
+      // Своего шаблона для весовых этикеток ещё нет — печатаем по основному шаблону
+      // этикеток со штрихкодом, как раньше.
+      let checkKind: LabelKind = type;
+      if (!richTpl && type === "weighted") {
+        richTpl = parseRichTemplate(settings.value?.label_active_template_barcode);
+        checkKind = "barcode";
+      }
 
       let htmlContent: string;
       let pageWidthMm: number;
       let pageHeightMm: number;
 
       if (richTpl) {
-        const built = buildRichLabelHtml(richTpl, items, settings.value, paperMode);
+        const built = buildRichLabelHtml(richTpl, items, settings.value, paperMode, checkKind);
         htmlContent = built.html;
         pageWidthMm = built.pageWidthMm;
         pageHeightMm = built.pageHeightMm;
-      } else if (type === "barcode") {
+      } else if (type === "barcode" || type === "weighted") {
         const tpl = parseTemplate(settings.value?.label_template_barcode, DEFAULT_BARCODE_TEMPLATE);
         const pages = items
-          .flatMap(({ product, qty }) => Array.from({ length: Math.max(1, qty) }, () => generateBarcodeLabelBody(product, tpl, settings.value)))
+          .flatMap(({ product, qty, override }) => Array.from({ length: Math.max(1, qty) }, () => generateBarcodeLabelBody(product, tpl, settings.value, override)))
           .join("");
         htmlContent = wrapBarcodeLabelPages(pages, tpl);
         pageWidthMm = tpl.width_mm;
@@ -1462,13 +1325,63 @@ export const usePrinter = () => {
       }
 
       await printHtmlUniversal(htmlContent, { printerName, pageWidthMm, pageHeightMm });
+      return true;
     } catch (e: any) {
       console.error("Printing failing:", e);
       uiStore.addToast("Ошибка печати этикеток: " + e.message, "error");
+      return false;
     }
   };
 
-  const printViaBrowser = (html: string) => {
+  // Этикетки/ценники известного размера печатаем из самой страницы, а не из iframe:
+  // Chrome не применяет @page (размер листа, поля 0) к документу в iframe — этикетка
+  // выходила маленькой посреди листа принтера, с датой, адресом и номерами страниц.
+  // Содержимое кладём во временный блок, всё остальное на время печати скрываем.
+  const printLabelsInPage = (html: string, widthMm: number, heightMm: number) => {
+    const parsed = new DOMParser().parseFromString(html, "text/html");
+    const root = document.createElement("div");
+    root.id = "__print_root";
+    root.innerHTML = parsed.body.innerHTML;
+
+    const style = document.createElement("style");
+    const docCss = Array.from(parsed.querySelectorAll("style")).map((el) => el.textContent || "").join(" ");
+    const hasPageSize = /@page[^{]*\{[^}]*size\s*:/i.test(docCss);
+    style.textContent = `
+      ${hasPageSize ? "" : `@page { size: ${widthMm}mm ${heightMm}mm; margin: 0; }`}
+      #__print_root { display: none; }
+      @media print {
+        body > *:not(#__print_root) { display: none !important; }
+        #__print_root { display: block !important; }
+        html, body { margin: 0 !important; padding: 0 !important; background: #fff !important; }
+      }
+      ${docCss}
+    `;
+
+    let cleaned = false;
+    const cleanup = () => {
+      if (cleaned) return;
+      cleaned = true;
+      root.remove();
+      style.remove();
+    };
+    document.head.appendChild(style);
+    document.body.appendChild(root);
+    window.addEventListener("afterprint", cleanup, { once: true });
+    // Дать браузеру отрисовать блок, затем печать; print() возвращается после закрытия диалога.
+    setTimeout(() => {
+      try {
+        window.print();
+      } finally {
+        setTimeout(cleanup, 500);
+      }
+    }, 300);
+  };
+
+  const printViaBrowser = (html: string, opts: { pageWidthMm?: number; pageHeightMm?: number } = {}) => {
+    if (opts.pageWidthMm && opts.pageHeightMm && typeof DOMParser !== "undefined") {
+      printLabelsInPage(html, opts.pageWidthMm, opts.pageHeightMm);
+      return;
+    }
     const frame = document.createElement('iframe');
     frame.style.position = 'fixed';
     frame.style.width = '0';
@@ -1499,7 +1412,6 @@ export const usePrinter = () => {
     // и не удалять iframe до завершения/отмены печати (иначе окно
     // печати может остаться пустым или не открыться вовсе).
     setTimeout(() => {
-      fitRollPageSize(doc);
       win.onafterprint = cleanup;
       win.focus();
       win.print();
@@ -1720,6 +1632,8 @@ export const usePrinter = () => {
     printers,
     activePrinter,
     initPrinter,
+    // Готовый HTML на принтер чеков: в Electron без окна печати (как чек), в браузере — диалог
+    printHtml: printHtmlUniversal,
     fetchPrinters,
     setPrinter,
     printReceipt,

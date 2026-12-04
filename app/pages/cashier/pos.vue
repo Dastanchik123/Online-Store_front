@@ -115,8 +115,19 @@ watch(hotProductIndex, (idx) => {
   scrollActiveIntoView(hotPanelEl, ".hot-item-row", idx);
 });
 
+// Смена: панель в шапке, автооткрытие перед первой оплатой (usePosShift)
+const shiftBar = ref(null);
+const {
+  modalOpen: shiftModalOpen,
+  isShiftClosedError,
+  forget: forgetShift,
+} = usePosShift();
+
 const handleGlobalKeyDown = async (e) => {
   const key = e.key;
+
+  // Окно смены (сумма, X/Z-отчёт) обрабатывает клавиши само
+  if (shiftModalOpen.value) return;
 
   // Модалка отмены товара перехватывает клавиатуру целиком, чтобы
   // сканер штрихкода не срабатывал как обычное добавление в чек.
@@ -135,6 +146,21 @@ const handleGlobalKeyDown = async (e) => {
 
   // Окно «В долг» обрабатывает клавиши само (Esc, Enter, стрелки)
   if (showDebtModal.value) {
+    return;
+  }
+
+  // Список отложенных чеков и окно подтверждения: Enter и сканер не должны
+  // проводить продажу или добавлять товар под открытым окном
+  if (showHeldModal.value || ui.confirm.isOpen) {
+    return;
+  }
+
+  // F7: в чеке есть товар — отложить, чек пуст — открыть список
+  if (key === "F7") {
+    e.preventDefault();
+    if (e.repeat) return;
+    if (cart.value.length > 0) holdCurrentReceipt();
+    else openHeldModal();
     return;
   }
 
@@ -394,12 +420,17 @@ const handleGlobalKeyDown = async (e) => {
       }
       return;
     }
-    // Enter в поиске товара/клиента или в купоне — это ввод в поле, а не
-    // «пробить чек»: иначе продажа уходила, пока кассир ещё набирал товар
+    // Enter пробивает чек только если кассир сам ввёл сумму (наличные или QR).
+    // Пустой Enter не проводит продажу: иначе чек уходил без подтверждения суммы.
+    // Достаточность суммы проверяет finalizeSale.
     const inTextField = document.activeElement?.closest(
       ".search-section, .customer-search-input, #coupon-input",
     );
-    if (cart.value.length > 0 && !inTextField) {
+    const amountEntered =
+      paymentTouched.value ||
+      (parseFloat(cashAmount.value) || 0) > 0 ||
+      (parseFloat(qrAmount.value) || 0) > 0;
+    if (cart.value.length > 0 && !inTextField && amountEntered) {
       e.preventDefault();
       finalizeSale();
     }
@@ -427,6 +458,7 @@ onMounted(async () => {
   fetchPublicSettings();
 
   if (import.meta.client) {
+    loadHeldReceipts();
     try {
       const savedCart = localStorage.getItem("pos_cart");
       if (savedCart) {
@@ -537,7 +569,12 @@ const changeAmount = computed(() => {
 // Продажа в долг оформляется в отдельном окне (PosDebtSaleModal): клиент,
 // первый взнос и срок вводятся там, касса только проводит продажу
 const showDebtModal = ref(false);
-const debtAllowed = computed(() => settings.value?.pos_allow_debt === "1");
+// Нужны и настройка магазина, и право роли — сервер проверяет то же самое
+const debtAllowed = computed(
+  () =>
+    settings.value?.pos_allow_debt === "1" &&
+    authStore.hasPermission("pos.debt_sale"),
+);
 
 const openDebtModal = () => {
   if (!debtAllowed.value || isSubmitting.value) return;
@@ -741,6 +778,22 @@ const addToCart = (product) => {
 // Переключение строки корзины между продажей упаковкой (рулон/мешок) и
 // дробной базовой единицей (метр/кг) — у товара может быть обе цены сразу.
 const togglePackageMode = (item) => {
+  const sameProduct = () =>
+    cart.value.filter((c) => c.product_id === item.product_id);
+  const amountBefore = itemsAmount(sameProduct());
+  const before = eventItem(item);
+  switchPackageMode(item);
+  const lost = amountBefore - itemsAmount(sameProduct());
+  if (lost > 0.001) {
+    recordPosEvent("quantity_reduced", {
+      items: [{ ...before, from: before.quantity, quantity: 0 }],
+      amount: lost,
+      receiptUid: restoredReceiptUid,
+    });
+  }
+};
+
+const switchPackageMode = (item) => {
   const wantPackage = !item.is_package;
   const existingOther = cart.value.find(
     (c) => c !== item && c.product_id === item.product_id && !!c.is_package === wantPackage
@@ -798,18 +851,25 @@ const redeemCheckoutToken = async (token) => {
   }
 };
 
-// Весовой товар, цена всегда из каталога. Со штрихкодом весов — каждый кусок
-// отдельной строкой со своим штрихкодом: сервер сверяет вес строки со
-// штрихкодом, поэтому складывать куски в одну строку нельзя. Ручной вес
-// (без штрихкода) — одна строка на товар, повторное добавление +1 кг.
+// Весовой товар, цена всегда из каталога. Куски со штрихкодом весов одного
+// товара складываются в одну строку, но помнят свои штрихкоды (pieces): сервер
+// сверяет вес каждой строки со штрихкодом, поэтому при продаже строка
+// разворачивается обратно (expandSaleItems). Ручной вес (без штрихкода) — одна
+// строка на товар, повторное добавление +1 кг.
 const addWeightedToCart = (product, weightKg, rawBarcode) => {
-  const existing = rawBarcode
-    ? null
-    : cart.value.find((item) => item.product_id === product.id && item.is_weighted && !item.barcode);
+  const existing = cart.value.find(
+    (item) => item.product_id === product.id && item.is_weighted && (rawBarcode ? !!item.barcode : !item.barcode),
+  );
   const unitPrice = product.sale_price || product.price;
 
   if (existing) {
     existing.quantity = Math.round((existing.quantity + weightKg) * 1000) / 1000;
+    if (rawBarcode) {
+      if (!existing.pieces?.length) {
+        existing.pieces = [{ barcode: existing.barcode, weightKg: existing.quantity - weightKg }];
+      }
+      existing.pieces.push({ barcode: rawBarcode, weightKg });
+    }
   } else {
     cart.value.push({
       id: crypto.randomUUID(),
@@ -825,6 +885,7 @@ const addWeightedToCart = (product, weightKg, rawBarcode) => {
       unit: product.unit || "кг",
       sku: product.sku,
       barcode: rawBarcode,
+      pieces: rawBarcode ? [{ barcode: rawBarcode, weightKg }] : undefined,
       image_url: product.image_url,
       stock_quantity: product.stock_quantity,
     });
@@ -870,9 +931,114 @@ const processBarcode = async (code) => {
   }
 };
 
+// Строки для сервера: сложенные куски разворачиваются, у каждого свой штрихкод и вес.
+const expandSaleItems = (items) =>
+  items.flatMap((item) => {
+    if (!item.pieces || item.pieces.length < 2) {
+      const { pieces, ...rest } = item;
+      return [rest];
+    }
+    const { pieces, ...rest } = item;
+    return pieces.map((piece, i) => ({
+      ...rest,
+      id: `${item.id}:${i}`,
+      barcode: piece.barcode,
+      quantity: piece.weightKg,
+    }));
+  });
+
 const removeFromCart = (index) => {
   cart.value.splice(index, 1);
 };
+
+// ── Журнал для администратора ──────────────────────────────────────────
+// Всё, после чего товар уходит из чека, записывается молча — кассиру
+// ничего не показываем (см. usePosEvents).
+const {
+  record: recordPosEvent,
+  start: startPosEvents,
+  stop: stopPosEvents,
+} = usePosEvents();
+// Чек, возвращённый из отложенных: правки в нём связываются с ним в журнале
+let restoredReceiptUid = null;
+
+const eventItem = (item, extra = {}) => ({
+  name: item.name,
+  sku: String(item.sku ?? ""),
+  quantity: Number(item.quantity) || 0,
+  price: Number(item.price) || 0,
+  ...extra,
+});
+
+const itemsAmount = (items) =>
+  items.reduce(
+    (sum, item) => sum + (Number(item.price) || 0) * (Number(item.quantity) || 0),
+    0,
+  );
+
+const logCart = (type, items, extra = {}) => {
+  recordPosEvent(type, {
+    items: items.map((item) => eventItem(item)),
+    amount: itemsAmount(items),
+    receiptUid: restoredReceiptUid,
+    ...extra,
+  });
+};
+
+const logHeld = (type, receipt) => {
+  logCart(type, receipt.cart, {
+    receiptUid: receipt.uid,
+    receiptNumber: receipt.number,
+  });
+};
+
+// Количество, набранное на цифровой панели, сравниваем после окончания
+// ввода: промежуточные цифры («1» перед «12») — не уменьшение
+let quantityEdit = null; // { item, from }
+
+const logReduction = (item, from) => {
+  const to = Number(item.quantity) || 0;
+  if (to < from) {
+    recordPosEvent("quantity_reduced", {
+      items: [eventItem(item, { from })],
+      amount: (from - to) * (Number(item.price) || 0),
+      receiptUid: restoredReceiptUid,
+    });
+  }
+  if (quantityEdit?.item === item) quantityEdit.from = to;
+};
+
+const finishQuantityEdit = () => {
+  if (quantityEdit) logReduction(quantityEdit.item, quantityEdit.from);
+};
+
+watch(
+  () =>
+    isFocused.value && activeField.value === "quantity"
+      ? cart.value[activeCartIndex.value] || null
+      : null,
+  (item) => {
+    finishQuantityEdit();
+    quantityEdit = item ? { item, from: Number(item.quantity) || 0 } : null;
+  },
+);
+
+// Кассир убрал строку (урна или окно отмены)
+const removeLine = (index) => {
+  const item = cart.value[index];
+  if (!item) return;
+  finishQuantityEdit();
+  quantityEdit = null;
+  logCart("line_removed", [item]);
+  removeFromCart(index);
+  if (cart.value.length === 0) restoredReceiptUid = null;
+};
+
+onMounted(startPosEvents);
+onBeforeUnmount(() => {
+  finishQuantityEdit();
+  stopPosEvents();
+});
 
 const openCancelModal = () => {
   showCancelModal.value = true;
@@ -905,20 +1071,30 @@ const submitCancelIdentifier = () => {
     index = cart.value.findIndex((item) => String(item.sku) === value);
   }
 
+  // Штрихкод одного из сложенных кусков — убираем только этот кусок
   if (index === -1) {
-    ui.error(`Товар «${value}» не найден в чеке`);
-    cancelIdentifier.value = "";
-    nextTick(() => cancelInputEl.value?.focus());
+    const merged = cart.value.find((item) => item.pieces?.length > 1 && item.pieces.some((p) => p.barcode === value));
+    if (merged) {
+      const gone = merged.pieces.find((p) => p.barcode === value);
+      merged.pieces = merged.pieces.filter((p) => p !== gone);
+      merged.barcode = merged.pieces[0].barcode;
+      merged.quantity = Math.round((merged.quantity - gone.weightKg) * 1000) / 1000;
+      ui.success(`Отменено: ${merged.name}`);
+      closeCancelModal();
+      return;
+    }
+  }
+
+  // Такого в чеке нет — показываем уведомление и закрываем окно (как в WPF-кассе)
+  if (index === -1) {
+    ui.warning(`Товара нет в чеке: ${value}`);
+    closeCancelModal();
     return;
   }
 
+  // Строка убирается целиком, со всем количеством
   const item = cart.value[index];
-  // Весовую строку убираем целиком: «минус 1» к весу смысла не имеет
-  if (item.quantity > 1 && !item.is_weighted) {
-    item.quantity--;
-  } else {
-    cart.value.splice(index, 1);
-  }
+  removeLine(index);
   ui.success(`Отменено: ${item.name}`);
   closeCancelModal();
 };
@@ -939,7 +1115,9 @@ const updateQuantity = (item, delta) => {
   const step = item.is_package || item.unit === "шт" ? 1 : 0.1;
   const newQty = Math.round((item.quantity + delta * step) * 1000) / 1000;
   if (newQty > 0) {
+    const from = Number(item.quantity) || 0;
     item.quantity = newQty;
+    if (delta < 0) logReduction(item, from);
   }
 };
 
@@ -955,7 +1133,8 @@ const handleCashInput = () => {
   paymentTouched.value = true;
   const currentCash = parseFloat(cashAmount.value) || 0;
   const total = payableAmount.value;
-  if (currentCash < total) {
+  // Пустые наличные не должны сами заполнить QR на всю сумму
+  if (currentCash > 0 && currentCash < total) {
     qrAmount.value = parseFloat((total - currentCash).toFixed(2));
   } else {
     qrAmount.value = 0;
@@ -1163,10 +1342,19 @@ const showQrSale = async (sale) => {
   qrCountdownTimer = setInterval(tick, 1000);
 };
 
+// Каждый третий опрос (~9 сек) спрашивает банк напрямую: без вебхука
+// (локальная сеть, сбой доставки) оплата иначе не подхватилась бы
+const QR_BANK_CHECK_EVERY = 3;
+let qrPollTick = 0;
+
 const openQrWait = async (sale) => {
   await showQrSale(sale);
   if (qrPollTimer) clearInterval(qrPollTimer);
-  qrPollTimer = setInterval(() => pollQrSale(false), QR_POLL_MS);
+  qrPollTick = 0;
+  qrPollTimer = setInterval(() => {
+    qrPollTick += 1;
+    pollQrSale(qrPollTick % QR_BANK_CHECK_EVERY === 0, true);
+  }, QR_POLL_MS);
 };
 
 const closeQrWait = () => {
@@ -1200,14 +1388,15 @@ const applyQrSale = async (sale) => {
   return false;
 };
 
-const pollQrSale = async (askProvider) => {
+// silent — фоновая проверка у банка без тостов при ошибке (вебхук мог не дойти)
+const pollQrSale = async (askProvider, silent = false) => {
   if (!qrSale.value) return;
   try {
     const { getSaleStatus } = usePos();
     await applyQrSale(await getSaleStatus(qrSale.value.id, askProvider));
   } catch (e) {
     // Сеть — баннер «Нет связи» уже показан, опрос продолжится сам
-    if (askProvider && !isNetworkError(e)) {
+    if (askProvider && !silent && !isNetworkError(e)) {
       ui.addToast(e.data?.message || "Не удалось проверить оплату", "error");
     }
   }
@@ -1254,6 +1443,7 @@ const cancelQrSale = async () => {
   try {
     const { cancelSale } = usePos();
     await cancelSale(qrSale.value.id);
+    logCart("qr_cancelled", cart.value);
     closeQrWait();
     // Корзину не очищаем — кассир может провести чек заново наличными
     ui.addToast("Продажа отменена, корзина сохранена", "info");
@@ -1320,6 +1510,10 @@ const finalizeSale = async () => {
     return;
   }
 
+  // Смена открывается сама при первой оплате: кассир называет сумму в ящике
+  if (shiftModalOpen.value) return;
+  if (!(await shiftBar.value?.ensureOpen())) return;
+
   isSubmitting.value = true;
 
   if (typeof document !== "undefined") {
@@ -1331,7 +1525,7 @@ const finalizeSale = async () => {
   numpadBuffer.value = "";
 
   const salePayload = {
-    items: cart.value,
+    items: expandSaleItems(cart.value),
     user_id: selectedUser.value?.id,
     user_uuid: selectedUser.value?.uuid,
     staff_uuid: authStore.user?.uuid,
@@ -1383,6 +1577,8 @@ const finalizeSale = async () => {
         "error",
       );
     } else {
+      // Смену закрыли с другого места — следующая оплата предложит открыть новую
+      if (isShiftClosedError(e)) forgetShift();
       const errorMsg = e.data?.message || e.message || "Ошибка сервера";
       ui.addToast(errorMsg, e.status === 409 ? "warning" : "error");
     }
@@ -1392,6 +1588,7 @@ const finalizeSale = async () => {
 };
 
 const resetPos = () => {
+  restoredReceiptUid = null;
   cart.value = [];
   selectedUser.value = null;
   cashAmount.value = 0;
@@ -1406,9 +1603,156 @@ const resetPos = () => {
 };
 
 const clearCart = () => {
+  finishQuantityEdit();
+  quantityEdit = null;
+  if (cart.value.length > 0) logCart("cart_cleared", cart.value);
+  restoredReceiptUid = null;
   cart.value = [];
   paymentTouched.value = false;
   ui.addToast("Корзина очищена", "info");
+};
+
+// ── Отложенные чеки ────────────────────────────────────────────────────
+// Покупатель думает или ушёл за товаром: чек откладывается, касса свободна
+// для следующего. Вернуть можно в любой момент.
+const {
+  receipts: heldReceipts,
+  load: loadHeldReceipts,
+  hold: holdReceipt,
+  take: takeHeldReceipt,
+  remove: removeHeld,
+} = useHeldReceipts();
+const showHeldModal = ref(false);
+
+const HELD_SAVE_ERROR =
+  "Не удалось сохранить отложенные чеки в памяти кассы. Текущий чек не изменён.";
+
+// Пока продажа отправляется или ждёт оплату по QR, чек менять нельзя
+const canSwitchReceipt = () => !isSubmitting.value && !qrSale.value;
+
+const snapshotReceipt = () => ({
+  cart: cart.value,
+  customer: selectedUser.value,
+  coupon: appliedCoupon.value,
+  manualDiscount: Number(manualDiscount.value) || 0,
+  payment: {
+    cash: cashAmount.value,
+    qr: qrAmount.value,
+    touched: paymentTouched.value,
+  },
+  pendingSale,
+});
+
+// Чистый экран для другого чека: оплата, скидки, выбранные строки и поиск
+const clearReceiptScreen = () => {
+  resetPos();
+  activeCartIndex.value = -1;
+  activeField.value = "cash";
+  isFocused.value = false;
+  numpadBuffer.value = "";
+  activeGroup.value = null;
+  searchQuery.value = "";
+  searchResults.value = [];
+  searchResultIndex.value = -1;
+  userSearchQuery.value = "";
+  users.value = [];
+  savedChangeAmount.value = 0;
+};
+
+const holdCurrentReceipt = () => {
+  if (!canSwitchReceipt() || cart.value.length === 0) return;
+  finishQuantityEdit();
+  let held;
+  try {
+    held = holdReceipt(snapshotReceipt());
+  } catch (e) {
+    console.error("HOLD ERROR:", e);
+    ui.error(HELD_SAVE_ERROR);
+    return;
+  }
+  logHeld("receipt_held", held);
+  quantityEdit = null;
+  clearReceiptScreen();
+  document.activeElement?.blur();
+  ui.success(`Чек отложен под №${held.number}`);
+};
+
+const openHeldModal = () => {
+  if (!canSwitchReceipt()) return;
+  loadHeldReceipts();
+  if (heldReceipts.value.length === 0) {
+    ui.addToast("Отложенных чеков нет", "info");
+    return;
+  }
+  isFocused.value = false;
+  document.activeElement?.blur();
+  showHeldModal.value = true;
+};
+
+const restoreHeldReceipt = (number) => {
+  if (!canSwitchReceipt()) return;
+  finishQuantityEdit();
+  let result;
+  try {
+    // Товар следующего покупателя в чеке не пропадает — откладывается взамен
+    result = takeHeldReceipt(
+      number,
+      cart.value.length > 0 ? snapshotReceipt() : null,
+    );
+  } catch (e) {
+    console.error("RESTORE ERROR:", e);
+    ui.error(HELD_SAVE_ERROR);
+    return;
+  }
+  showHeldModal.value = false;
+  if (!result) {
+    ui.warning("Этот чек уже возвращён или удалён");
+    return;
+  }
+
+  const { taken, held } = result;
+  if (held) logHeld("receipt_held", held);
+  logHeld("receipt_restored", taken);
+  quantityEdit = null;
+  clearReceiptScreen();
+  restoredReceiptUid = taken.uid || null;
+  cart.value = taken.cart;
+  selectedUser.value = taken.customer || null;
+  appliedCoupon.value = taken.coupon || null;
+  couponCode.value = taken.coupon?.code || "";
+  // Скидку мог поставить кассир с правом, которого нет у вернувшего чек
+  manualDiscount.value = canGiveDiscount.value ? taken.manualDiscount || 0 : 0;
+
+  // Суммы оплаты обычно считаем заново. Исключение — неподтверждённая
+  // продажа: повтор должен совпасть с отправленным чеком до сома
+  pendingSale = taken.pendingSale || null;
+  paymentTouched.value = pendingSale ? !!taken.payment?.touched : false;
+  cashAmount.value = pendingSale ? taken.payment?.cash || 0 : payableAmount.value;
+  qrAmount.value = pendingSale ? taken.payment?.qr || 0 : 0;
+
+  ui.success(
+    held
+      ? `Чек №${taken.number} возвращён, а текущий отложен под №${held.number}`
+      : `Чек №${taken.number} возвращён в кассу`,
+  );
+};
+
+const deleteHeldReceipt = async (number) => {
+  const confirmed = await ui.showConfirm(
+    "Удалить отложенный чек?",
+    `Чек №${number} будет удалён, вернуть его не получится.`,
+  );
+  if (!confirmed) return;
+  const receipt = heldReceipts.value.find((r) => r.number === number);
+  try {
+    removeHeld(number);
+    if (receipt) logHeld("held_deleted", receipt);
+  } catch (e) {
+    console.error("DELETE HELD ERROR:", e);
+    ui.error(HELD_SAVE_ERROR);
+    return;
+  }
+  if (heldReceipts.value.length === 0) showHeldModal.value = false;
 };
 
 watch(totalPrice, (newTotal) => {
@@ -1416,8 +1760,9 @@ watch(totalPrice, (newTotal) => {
     // Кассир уже вручную разбил оплату (наличные/QR) — правка цены
     // или количества товара не должна стирать этот ввод, только сумму
     // "наличными" по умолчанию до первого ручного ввода.
+    // Сумма не подставляется сама: иначе F10 проводил чек без ввода наличных.
     if (!paymentTouched.value) {
-      cashAmount.value = Math.max(newTotal - totalDiscount.value, 0);
+      cashAmount.value = 0;
       qrAmount.value = 0;
     }
   }
@@ -1425,7 +1770,7 @@ watch(totalPrice, (newTotal) => {
 
 watch(totalDiscount, (newDiscount) => {
   if (!isDebt.value && !paymentTouched.value) {
-    cashAmount.value = Math.max(totalPrice.value - newDiscount, 0);
+    cashAmount.value = 0;
   }
 });
 
@@ -1435,7 +1780,8 @@ watch(totalDiscount, (newDiscount) => {
 watch(isDebt, (debt) => {
   paymentTouched.value = false;
   qrAmount.value = 0;
-  cashAmount.value = debt ? 0 : payableAmount.value;
+  // Наличные не подставляются автоматически: кассир вводит сумму или жмёт «Без сдачи»
+  cashAmount.value = 0;
 });
 </script>
 
@@ -1513,7 +1859,7 @@ watch(isDebt, (debt) => {
             <h6 class="fw-bold mb-0 text-primary d-flex align-items-center">
               <i class="bi bi-fire me-2"></i>{{ activeGroup }}
             </h6>
-            <button
+            <button aria-label="Закрыть"
               @click="activeGroup = null"
               class="btn btn-sm btn-link text-muted p-0 border-0"
             >
@@ -1574,7 +1920,7 @@ watch(isDebt, (debt) => {
                         ? 'text-white opacity-75'
                         : 'text-muted'
                     "
-                    style="font-size: 10px"
+                    style="font-size: 0.75rem"
                   >
                     SKU: {{ p.sku }}
                   </div>
@@ -1618,6 +1964,7 @@ watch(isDebt, (debt) => {
                 <i class="bi bi-calculator-fill me-2 text-primary"></i>
                 <span>POS ТЕРМИНАЛ</span>
               </h4>
+              <PosShiftBar ref="shiftBar" :cart-count="cart.length" />
             </div>
             <div class="d-flex align-items-center gap-2">
               <div
@@ -1686,13 +2033,34 @@ watch(isDebt, (debt) => {
                       >{{ cart.length }}</span
                     >
                   </h6>
-                  <button
-                    v-if="cart.length > 0"
-                    @click="clearCart"
-                    class="btn btn-sm btn-outline-danger border-0 rounded-pill px-3 x-small"
-                  >
-                    <i class="bi bi-trash3 me-1"></i>Очистить
-                  </button>
+                  <div class="d-flex align-items-center gap-2">
+                    <button
+                      v-if="cart.length > 0"
+                      type="button"
+                      @click="holdCurrentReceipt"
+                      :disabled="isSubmitting"
+                      class="btn btn-sm btn-warning rounded-pill px-3 fw-bold"
+                    >
+                      <i class="bi bi-pause-circle me-1"></i>Отложить (F7)
+                    </button>
+                    <button
+                      type="button"
+                      @click="openHeldModal"
+                      :disabled="heldReceipts.length === 0 || isSubmitting"
+                      class="btn btn-sm rounded-pill px-3 fw-bold"
+                      :class="heldReceipts.length > 0 ? 'btn-outline-primary' : 'btn-outline-secondary border-0'"
+                    >
+                      <i class="bi bi-collection me-1"></i>Отложенные
+                      <span class="badge bg-primary rounded-pill ms-1">{{ heldReceipts.length }}</span>
+                    </button>
+                    <button
+                      v-if="cart.length > 0"
+                      @click="clearCart"
+                      class="btn btn-sm btn-outline-danger border-0 rounded-pill px-3 x-small"
+                    >
+                      <i class="bi bi-trash3 me-1"></i>Очистить
+                    </button>
+                  </div>
                 </div>
 
                 <div class="search-section position-relative mb-3">
@@ -1785,7 +2153,7 @@ watch(isDebt, (debt) => {
                     <thead class="bg-light sticky-top">
                       <tr
                         class="small text-muted text-uppercase"
-                        style="font-size: 10px"
+                        style="font-size: 0.75rem"
                       >
                         <th class="ps-3 border-0 py-2" style="width: 40px">
                           #
@@ -1816,7 +2184,7 @@ watch(isDebt, (debt) => {
                           <div class="fw-bold small lh-sm">
                             {{ item.name }}
                           </div>
-                          <div class="text-muted" style="font-size: 10px">
+                          <div class="text-muted" style="font-size: 0.75rem">
                             {{ item.sku }}
                           </div>
                           <div
@@ -1827,7 +2195,7 @@ watch(isDebt, (debt) => {
                             <button
                               type="button"
                               class="btn py-0 px-2"
-                              style="font-size: 10px"
+                              style="font-size: 0.75rem"
                               :class="!item.is_package ? 'btn-primary' : 'btn-outline-secondary'"
                               @click="!item.is_package || togglePackageMode(item)"
                             >
@@ -1836,7 +2204,7 @@ watch(isDebt, (debt) => {
                             <button
                               type="button"
                               class="btn py-0 px-2"
-                              style="font-size: 10px"
+                              style="font-size: 0.75rem"
                               :class="item.is_package ? 'btn-primary' : 'btn-outline-secondary'"
                               @click="item.is_package || togglePackageMode(item)"
                             >
@@ -1848,7 +2216,7 @@ watch(isDebt, (debt) => {
                           <div
                             class="d-flex align-items-center justify-content-center gap-2"
                           >
-                            <button
+                            <button aria-label="Уменьшить количество"
                               @click="updateQuantity(item, -1)"
                               class="btn btn-light border border-secondary border-opacity-25 rounded-3 p-0 d-flex align-items-center justify-content-center shadow-xs touch-btn"
                               style="width: 32px; height: 32px"
@@ -1868,7 +2236,7 @@ watch(isDebt, (debt) => {
                               class="form-control text-center fw-black border-0 bg-transparent p-0 shadow-none fs-5"
                               style="width: 70px"
                             />
-                            <button
+                            <button aria-label="Увеличить количество"
                               @click="updateQuantity(item, 1)"
                               class="btn btn-light border border-secondary border-opacity-25 rounded-3 p-0 d-flex align-items-center justify-content-center shadow-xs touch-btn"
                               style="width: 32px; height: 32px"
@@ -1924,8 +2292,8 @@ watch(isDebt, (debt) => {
                           {{ (item.price * item.quantity).toLocaleString() }}
                         </td>
                         <td class="py-2 text-center">
-                          <button
-                            @click="removeFromCart(index)"
+                          <button aria-label="Удалить позицию"
+                            @click="removeLine(index)"
                             class="btn btn-light-danger rounded-circle d-flex align-items-center justify-content-center shadow-xs mx-auto"
                             style="width: 34px; height: 34px"
                           >
@@ -1994,7 +2362,7 @@ watch(isDebt, (debt) => {
                           </div>
                         </div>
                       </div>
-                      <button
+                      <button aria-label="Сбросить клиента"
                         @click="selectedUser = null"
                         class="btn btn-sm btn-light-danger rounded-circle p-2 ms-2"
                       >
@@ -2075,7 +2443,7 @@ watch(isDebt, (debt) => {
                         >
                       </div>
                     </div>
-                    <button
+                    <button aria-label="Убрать купон"
                       @click="removeCoupon"
                       class="btn btn-sm btn-link text-danger p-0"
                     >
@@ -2193,10 +2561,10 @@ watch(isDebt, (debt) => {
                   </div>
 
                   <div
-                    class="d-flex justify-content-between align-items-center"
+                    class="d-flex flex-wrap justify-content-between align-items-center column-gap-2"
                   >
-                    <span class="h5 fw-bold mb-0 text-dark">К ОПЛАТЕ:</span>
-                    <div class="text-end">
+                    <span class="h5 fw-bold mb-0 text-dark text-nowrap">К ОПЛАТЕ:</span>
+                    <div class="text-end ms-auto">
                       <span class="h2 fw-black mb-0 text-primary">
                         {{ payableAmount.toLocaleString() }}
                       </span>
@@ -2379,7 +2747,7 @@ watch(isDebt, (debt) => {
                           </button>
                         </div>
                         <div class="col-6">
-                          <button
+                          <button aria-label="Стереть"
                             @mousedown.prevent
                             @click="handleBackspace"
                             class="btn btn-numpad-danger-compact w-100 py-2 rounded-4 fw-bold"
@@ -2473,6 +2841,16 @@ watch(isDebt, (debt) => {
       </div>
     </div>
     <UiToastContainer />
+    <!-- Страница без layout — окно подтверждения подключаем сами -->
+    <UiConfirmModal />
+
+    <PosHeldReceiptsModal
+      :show="showHeldModal"
+      :receipts="heldReceipts"
+      @close="showHeldModal = false"
+      @restore="restoreHeldReceipt"
+      @remove="deleteHeldReceipt"
+    />
 
     <Transition name="pop">
       <PosOnScreenKeyboard
@@ -2575,11 +2953,6 @@ watch(isDebt, (debt) => {
             ></button>
           </div>
           <div class="modal-body p-4 pt-0">
-            <p class="text-muted small mb-3">
-              Введите номер строки товара из чека (колонка «#») или
-              отсканируйте его штрихкод. Пока открыто это окно, сканер не
-              добавляет товары — только отменяет.
-            </p>
             <input
               ref="cancelInputEl"
               v-model="cancelIdentifier"
@@ -2741,7 +3114,7 @@ watch(isDebt, (debt) => {
   position: relative;
   text-decoration: none;
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition: 0.2s ease; transition-property: background, background-color, border-color, box-shadow, color, opacity, transform;
 }
 
 .pos-sidebar-tab:hover {
@@ -2755,10 +3128,10 @@ watch(isDebt, (debt) => {
 }
 
 .pos-sidebar-tab .tab-label {
-  font-size: 9px;
+  font-size: 0.75rem;
   font-weight: 800;
   text-transform: uppercase;
-  letter-spacing: 1px;
+  letter-spacing: 0;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2803,7 +3176,7 @@ watch(isDebt, (debt) => {
 
 .hot-item-row {
   background: white;
-  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+  transition: 0.2s cubic-bezier(0.4, 0, 0.2, 1); transition-property: background, background-color, border-color, box-shadow, color, opacity, transform;
   border: 1px solid #f1f5f9 !important;
 }
 
@@ -2848,7 +3221,7 @@ watch(isDebt, (debt) => {
 
 .hot-tile-name {
   line-height: 1.2;
-  font-size: 0.85rem;
+  font-size: 0.875rem;
 }
 
 .hot-tile-price-badge {
@@ -2957,7 +3330,7 @@ input[type="number"] {
 .btn-white {
   background: white;
   border: 1px solid #dee2e6;
-  transition: all 0.2s;
+  transition: 0.2s; transition-property: background, background-color, border-color, box-shadow, color, opacity, transform;
 }
 .btn-white:hover {
   background: #f8fafc;
@@ -2990,7 +3363,7 @@ input[type="number"] {
 .selected-user-card {
   background: #f1f5f9;
   border: 1px solid #e2e8f0;
-  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+  transition: 0.3s cubic-bezier(0.4, 0, 0.2, 1); transition-property: background-color, border-color, box-shadow, color, opacity, transform;
 }
 
 .avatar-circle-sm {
@@ -3000,7 +3373,7 @@ input[type="number"] {
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 1.1rem;
+  font-size: 1.125rem;
 }
 
 .search-input-group {
@@ -3008,7 +3381,7 @@ input[type="number"] {
   align-items: center;
   background: #f8fafc;
   border: 1.5px solid #e2e8f0 !important;
-  transition: all 0.2s;
+  transition: 0.2s; transition-property: background, background-color, border-color, box-shadow, color, opacity, transform;
 }
 
 .search-input-group:focus-within {
@@ -3018,7 +3391,7 @@ input[type="number"] {
 }
 
 .search-icon {
-  font-size: 1.2rem;
+  font-size: 1.25rem;
   opacity: 0.6;
 }
 
@@ -3069,7 +3442,7 @@ input[type="number"] {
   border: 1px solid #e2e8f0;
   font-size: 1.25rem !important;
   color: #1e293b;
-  transition: all 0.1s;
+  transition: 0.1s; transition-property: background, background-color, border-color, box-shadow, color, opacity, transform;
 }
 
 .btn-numpad-compact:active {
@@ -3147,7 +3520,7 @@ input[type="number"] {
   font-size: 1.5rem !important;
   color: #1e293b;
   box-shadow: 0 2px 4px rgba(0, 0, 0, 0.02);
-  transition: all 0.1s;
+  transition: 0.1s; transition-property: background, background-color, border-color, box-shadow, color, opacity, transform;
 }
 
 .btn-numpad:active {

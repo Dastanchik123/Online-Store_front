@@ -35,6 +35,8 @@
           <div class="quantity-selector">
             <button
               class="qty-btn"
+              type="button"
+              aria-label="Уменьшить количество"
               @click="handleQuantityChange(qty - 1)"
               :disabled="isUpdating || qty <= 1"
             >
@@ -50,6 +52,8 @@
             </div>
             <button
               class="qty-btn"
+              type="button"
+              aria-label="Увеличить количество"
               @click="handleQuantityChange(qty + 1)"
               :disabled="isUpdating"
             >
@@ -147,7 +151,7 @@ const handleRemove = async () => {
   border-radius: 16px;
   padding: 1.25rem;
   margin-bottom: 1rem;
-  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+  transition: 0.3s cubic-bezier(0.4, 0, 0.2, 1); transition-property: background-color, border-color, box-shadow, color, opacity, transform;
   border: 1px solid rgba(0, 0, 0, 0.05);
   box-shadow: 0 2px 4px rgba(0, 0, 0, 0.02);
   animation: slideInUp 0.4s ease-out backwards;
@@ -205,7 +209,7 @@ const handleRemove = async () => {
   }
 
   .item-title {
-    font-size: 0.95rem;
+    font-size: 1rem;
   }
 
   .item-controls {
@@ -250,7 +254,7 @@ const handleRemove = async () => {
   left: 8px;
   background: #ef4444;
   color: white;
-  font-size: 0.7rem;
+  font-size: 0.75rem;
   font-weight: 700;
   padding: 2px 8px;
   border-radius: 4px;
@@ -282,7 +286,7 @@ const handleRemove = async () => {
 }
 
 .item-title {
-  font-size: 0.9rem;
+  font-size: 0.875rem;
   font-weight: 600;
   color: #1e293b;
   text-decoration: none;
@@ -308,12 +312,12 @@ const handleRemove = async () => {
 
 .item-sku {
   font-size: 0.75rem;
-  color: #94a3b8;
+  color: #64748b;
   letter-spacing: 0.05em;
 }
 
 .item-price-each {
-  font-size: 0.85rem;
+  font-size: 0.875rem;
   color: #64748b;
 }
 
@@ -350,7 +354,7 @@ const handleRemove = async () => {
   color: #1e293b;
   font-weight: 600;
   cursor: pointer;
-  transition: all 0.2s;
+  transition: 0.2s; transition-property: background, background-color, border-color, box-shadow, color, inset, opacity, transform;
   box-shadow: 0 2px 4px rgba(0, 0, 0, 0.05);
 }
 
@@ -384,14 +388,14 @@ const handleRemove = async () => {
 }
 
 .item-total {
-  font-size: 1.15rem;
+  font-size: 1.125rem;
   font-weight: 800;
   color: #0f172a;
   white-space: nowrap;
 }
 
 .item-total span {
-  font-size: 0.85rem;
+  font-size: 0.875rem;
   font-weight: 500;
   color: #64748b;
   margin-left: 2px;
@@ -408,7 +412,7 @@ const handleRemove = async () => {
   color: #ef4444;
   border-radius: 10px;
   cursor: pointer;
-  transition: all 0.2s;
+  transition: 0.2s; transition-property: background, background-color, border-color, box-shadow, color, inset, opacity, transform;
 }
 
 .remove-btn:hover:not(:disabled) {
@@ -437,7 +441,7 @@ const handleRemove = async () => {
   background: #f1f5f9;
   padding: 4px 12px;
   border-radius: 8px;
-  font-size: 0.9rem;
+  font-size: 0.875rem;
 }
 
 .remove-btn:active {
@@ -469,6 +473,18 @@ const handleRemove = async () => {
 
   .qty-btn:last-child:hover:not(:disabled) {
     background: #1d4ed8;
+  }
+}
+
+/* Цель касания ≥ 44px: вид прежний, зона нажатия шире */
+@media (max-width: 767px), (pointer: coarse) {
+  .qty-btn,
+  .remove-btn { position: relative; }
+  .qty-btn::after,
+  .remove-btn::after {
+    content: "";
+    position: absolute;
+    inset: -8px;
   }
 }
 </style>

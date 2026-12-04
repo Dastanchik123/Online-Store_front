@@ -18,6 +18,7 @@ const showResolved = ref(false);
 const busyId = ref(null);
 
 const TYPE_LABELS = {
+  debt_paid: { text: "Оплата долга", icon: "bi-cash-stack", cls: "text-success" },
   payment_needs_refund: { text: "Вернуть деньги", icon: "bi-cash-coin", cls: "text-danger" },
   payment_amount_mismatch: { text: "Сумма оплаты не совпала", icon: "bi-exclamation-diamond", cls: "text-danger" },
   payment_unknown: { text: "Неизвестная оплата", icon: "bi-question-diamond", cls: "text-danger" },
@@ -88,8 +89,8 @@ onMounted(fetchAlerts);
           <span v-if="openCount > 0" class="badge bg-danger rounded-pill align-middle ms-1">{{ openCount }}</span>
         </h1>
         <p class="text-muted small mb-0">
-          Ситуации, которые требуют вашего действия: возврат лишней оплаты,
-          расхождения в учёте.
+          Оплаты долгов и ситуации, которые требуют вашего действия: возврат
+          лишней оплаты, расхождения в учёте.
         </p>
       </div>
       <div class="form-check form-switch">

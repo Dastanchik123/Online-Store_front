@@ -167,16 +167,16 @@ const pickProduct = (product) => {
                   <td class="text-muted font-monospace small d-none d-md-table-cell">{{ p.sku || "—" }}</td>
                   <td class="ps-3 ps-md-2">
                     <div class="fw-bold text-dark small">{{ p.name }}</div>
-                    <div class="text-muted font-monospace d-md-none" style="font-size: 0.68rem">
+                    <div class="text-muted font-monospace d-md-none" style="font-size: 0.75rem">
                       {{ p.sku || "—" }}
                     </div>
-                    <div v-if="p.package_unit" class="text-muted" style="font-size: 0.68rem">
+                    <div v-if="p.package_unit" class="text-muted" style="font-size: 0.75rem">
                       {{ p.package_unit }} = {{ p.package_size }} {{ p.unit || "шт" }}
                     </div>
                     <span
                       v-if="quantityInCart(p.id)"
                       class="badge bg-primary-subtle text-primary d-sm-none mt-1"
-                      style="font-size: 0.65rem"
+                      style="font-size: 0.75rem"
                     >
                       {{ multiSelect ? "Добавлено" : "В приёме" }}: {{ quantityInCart(p.id) }}
                     </span>
@@ -195,7 +195,7 @@ const pickProduct = (product) => {
                     <span
                       v-if="quantityInCart(p.id)"
                       class="badge bg-primary-subtle text-primary"
-                      style="font-size: 0.65rem"
+                      style="font-size: 0.75rem"
                     >
                       {{ multiSelect ? "Добавлено" : "В приёме" }}: {{ quantityInCart(p.id) }}
                     </span>
@@ -277,12 +277,15 @@ const pickProduct = (product) => {
 }
 
 .cat-btn {
+  /* Без этого при большом числе категорий flex-колонка сжимает кнопки
+     (overflow: hidden разрешает им стать ниже текста) — названия обрезаются */
+  flex-shrink: 0;
   text-align: left;
   border: none;
   background: transparent;
   padding: 0.5rem 0.75rem;
   border-radius: 10px;
-  font-size: 0.85rem;
+  font-size: 0.875rem;
   font-weight: 600;
   color: #475569;
   white-space: nowrap;
@@ -314,7 +317,7 @@ const pickProduct = (product) => {
 }
 
 .picker-table thead th {
-  font-size: 0.7rem;
+  font-size: 0.75rem;
   text-transform: uppercase;
   color: #64748b;
   top: 0;
@@ -370,11 +373,10 @@ const pickProduct = (product) => {
     scrollbar-width: none;
   }
   .cat-btn {
-    flex-shrink: 0;
     background: #f1f5f9;
     border-radius: 50px;
     padding: 0.35rem 0.85rem;
-    font-size: 0.8rem;
+    font-size: 0.875rem;
   }
   .create-btn {
     margin-top: 0;

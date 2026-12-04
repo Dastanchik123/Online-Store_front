@@ -1,6 +1,11 @@
 <script setup>
 const currentYear = new Date().getFullYear();
-const { settings } = useSettings();
+const { settings: rawSettings } = useSettings();
+// Настройки на клиенте подтягиваются из localStorage до гидратации, на сервере их нет —
+// показываем после монтирования, иначе «Hydration node mismatch»
+const mounted = ref(false);
+onMounted(() => { mounted.value = true; });
+const settings = computed(() => (mounted.value ? rawSettings.value : {}));
 </script>
 
 <template>
@@ -142,6 +147,7 @@ const { settings } = useSettings();
               >
                 <li><NuxtLink to="/about">О нас</NuxtLink></li>
                 <li><NuxtLink to="/contacts">Контакты</NuxtLink></li>
+                <li><NuxtLink to="/privacy">Конфиденциальность</NuxtLink></li>
               </ul>
             </div>
           </div>
@@ -189,13 +195,13 @@ const { settings } = useSettings();
 
 .cta-text h4 {
   color: #f8fafc;
-  font-size: 1.1rem;
+  font-size: 1.125rem;
   font-weight: 700;
   margin-bottom: 0px;
 }
 
 .cta-text span {
-  font-size: 0.9rem;
+  font-size: 0.875rem;
   color: #64748b;
 }
 
@@ -203,14 +209,14 @@ const { settings } = useSettings();
   color: #f8fafc;
   text-decoration: none;
   border-bottom: 0;
-  font-size: 1.8rem;
+  font-size: 1.75rem;
   font-weight: 800;
   text-decoration: none;
   letter-spacing: -1px;
 }
 
 .footer-text p {
-  font-size: 0.95rem;
+  font-size: 1rem;
   line-height: 1.7;
 }
 
@@ -242,10 +248,12 @@ const { settings } = useSettings();
 }
 
 .footer-links-list a {
+  display: inline-block;
+  padding: 12px 0;
   color: #94a3b8;
   text-decoration: none;
-  font-size: 0.9rem;
-  transition: all 0.3s ease;
+  font-size: 0.875rem;
+  transition: 0.3s ease; transition-property: background-color, border-color, box-shadow, color, opacity, padding-left, transform;
 }
 
 .footer-links-list a:hover {
@@ -254,8 +262,8 @@ const { settings } = useSettings();
 }
 
 .social-link {
-  width: 40px;
-  height: 40px;
+  width: 44px;
+  height: 44px;
   background: rgba(255, 255, 255, 0.05);
   border-radius: 10px;
   display: flex;
@@ -263,7 +271,7 @@ const { settings } = useSettings();
   justify-content: center;
   color: #f8fafc;
   text-decoration: none;
-  transition: all 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+  transition: 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275); transition-property: background, background-color, border-color, box-shadow, color, opacity, transform;
 }
 
 .social-link:hover {
@@ -298,12 +306,14 @@ const { settings } = useSettings();
 }
 
 .copyright-text p {
-  font-size: 0.85rem;
+  font-size: 0.875rem;
   margin-bottom: 0;
 }
 
 .footer-menu a {
-  font-size: 0.85rem;
+  display: inline-block;
+  padding: 12px 0;
+  font-size: 0.875rem;
   color: #64748b;
   text-decoration: none;
   transition: color 0.3s;
@@ -352,7 +362,7 @@ const { settings } = useSettings();
   }
 
   .logo-text {
-    font-size: 1.6rem;
+    font-size: 1.5rem;
   }
 }
 .logo-img {

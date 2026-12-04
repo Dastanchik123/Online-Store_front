@@ -1,4 +1,6 @@
 <script setup>
+import JsBarcode from "jsbarcode";
+
 definePageMeta({
   layout: "admin",
   middleware: "admin",
@@ -9,6 +11,8 @@ const router = useRouter();
 const uiStore = useUiStore();
 const { getUser, updateUser, getUserHistory } = useUsers();
 const { getOrders } = useOrders();
+const printer = usePrinter();
+const { roleLabel } = useRoleLabels();
 
 const userId = route.params.id;
 const user = ref(null);
@@ -18,8 +22,9 @@ const isLoading = ref(true);
 const isSaving = ref(false);
 const activeTab = ref("orders"); 
 const passwordForm = ref({ password: "" });
-// PIN/бейдж для подтверждений на кассе самообслуживания — сервер хранит только
-// хэш, поэтому поля всегда пустые: заполненное значение = заменить
+// PIN/бейдж сотрудника: вход на кассе (бейдж + PIN) и подтверждения на кассе
+// самообслуживания. Сервер хранит только хэш, поэтому поля всегда пустые:
+// заполненное значение = заменить
 const staffForm = ref({ staff_pin: "", badge_code: "" });
 const fileInput = ref(null);
 
@@ -159,6 +164,40 @@ const clearStaffCredential = async (field) => {
   }
 };
 
+// Новый бейдж: случайный код только из цифр (сканер в русской раскладке
+// исказил бы буквы), префикс 99 — не пересекается со штрихкодами товаров.
+// Сервер хранит только хэш, поэтому напечатать бейдж можно лишь сейчас;
+// потерянный бейдж — выпустить новый (старый перестанет работать).
+const generateBadge = () => {
+  const digits = new Uint32Array(10);
+  crypto.getRandomValues(digits);
+  staffForm.value.badge_code = "99" + Array.from(digits, (d) => d % 10).join("");
+  printBadge();
+};
+
+// Бейдж печатается на принтер чеков полоской 72 мм (как чек): в Electron-кассе —
+// сразу, без окна печати Windows; в обычном браузере без Electron — через диалог.
+const printBadge = async () => {
+  const code = staffForm.value.badge_code.trim();
+  if (!code || !user.value) return;
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  JsBarcode(svg, code, { format: "CODE128", height: 70, width: 2, fontSize: 14, margin: 4 });
+  svg.setAttribute("style", "max-width:68mm;height:auto");
+  const escape = (v) => String(v ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+  const html = `<!doctype html><html><head><meta charset="utf-8"><title>Бейдж</title>
+<style>body{margin:0;font-family:Arial,sans-serif;width:72mm;color:#000}
+.badge{box-sizing:border-box;padding:3mm 2mm 6mm;text-align:center}
+.name{font-size:15pt;font-weight:bold;margin-bottom:1mm}.role{font-size:9pt;margin-bottom:2mm}</style>
+</head><body><div class="badge"><div class="name">${escape(user.value.name)}</div>
+<div class="role">Бейдж сотрудника — вход на кассе</div>${svg.outerHTML}</div></body></html>`;
+  try {
+    await printer.printHtml(html, { kind: "receipt" });
+    uiStore.info("Бейдж отправлен на принтер. Нажмите «Сохранить изменения», чтобы привязать его");
+  } catch (e) {
+    uiStore.error(e?.message || "Не удалось напечатать бейдж");
+  }
+};
+
 const statusGetText = (status) => {
   const map = {
     pending: "Ожидание",
@@ -276,7 +315,7 @@ onMounted(loadData);
             <h4 class="fw-bold mb-1">{{ user.name }}</h4>
             <p class="text-muted mb-0 small">{{ user.email }}</p>
             <div class="mt-2">
-              <span class="badge bg-dark">{{ user.role }}</span>
+              <span class="badge bg-dark">{{ roleLabel(user.role) }}</span>
             </div>
           </div>
           <div class="card-body p-4">
@@ -348,7 +387,7 @@ onMounted(loadData);
               <template v-if="user.role !== 'user'">
                 <div class="mb-3">
                   <label class="small text-muted form-label d-flex justify-content-between">
-                    <span>PIN для кассы самообслуживания</span>
+                    <span>PIN кассира (вход на кассе и самообслуживание)</span>
                     <span v-if="user.has_staff_pin" class="text-success">
                       задан
                       <a href="#" class="text-danger ms-1" @click.prevent="clearStaffCredential('staff_pin')">снять</a>
@@ -378,6 +417,23 @@ onMounted(loadData);
                     placeholder="Отсканируйте бейдж в это поле"
                     @keydown.enter.prevent
                   />
+                  <div class="d-flex gap-2 mt-2">
+                    <button type="button" class="btn btn-sm btn-outline-primary rounded-pill" @click="generateBadge">
+                      <i class="bi bi-upc me-1"></i>Новый бейдж и печать
+                    </button>
+                    <button
+                      v-if="staffForm.badge_code"
+                      type="button"
+                      class="btn btn-sm btn-outline-secondary rounded-pill"
+                      @click="printBadge"
+                    >
+                      Печать ещё раз
+                    </button>
+                  </div>
+                  <div class="form-text">
+                    На кассе кассир входит: скан бейджа, затем PIN. Бейдж печатается только при выдаче —
+                    потерянный замените новым и нажмите «Сохранить изменения».
+                  </div>
                 </div>
               </template>
 

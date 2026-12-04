@@ -1,0 +1,111 @@
+/* Дизайн-токены и базовый слой доступности. Описание — в DESIGN.md.
+   Значения взяты из палитры, уже используемой в проекте (slate + sky/blue). */
+:root {
+  /* Цвета: роли */
+  --ds-color-bg: #ffffff;
+  --ds-color-surface: #f8fafc;
+  --ds-color-surface-2: #f1f5f9;
+  --ds-color-border: #e2e8f0;
+  --ds-color-text: #0f172a;
+  --ds-color-text-muted: #64748b; /* 4.76:1 на белом — минимум для текста */
+  --ds-color-text-disabled: #94a3b8; /* только для отключённых/декора */
+  --ds-color-ink-dark: #0f172a; /* фон шапки, тёмных экранов */
+  --ds-color-primary: #3b82f6;
+  --ds-color-primary-strong: #0369a1;
+  --ds-color-accent: #38bdf8;
+  --ds-color-danger: #dc2626;
+  --ds-color-success: #16a34a;
+  --ds-color-warning: #b45309;
+  --ds-focus-ring: #2563eb;
+
+  /* Типографика (шкала) */
+  --ds-text-xs: 0.75rem;
+  --ds-text-sm: 0.875rem;
+  --ds-text-md: 1rem;
+  --ds-text-lg: 1.125rem;
+  --ds-text-xl: 1.25rem;
+  --ds-text-2xl: 1.5rem;
+  --ds-text-3xl: 1.75rem;
+
+  /* Отступы (сетка 4/8) */
+  --ds-space-1: 4px;
+  --ds-space-2: 8px;
+  --ds-space-3: 12px;
+  --ds-space-4: 16px;
+  --ds-space-6: 24px;
+  --ds-space-8: 32px;
+
+  /* Радиусы и тени */
+  --ds-radius-sm: 8px;
+  --ds-radius-md: 12px;
+  --ds-radius-lg: 20px;
+  --ds-shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.06);
+  --ds-shadow-md: 0 10px 30px rgba(2, 6, 23, 0.18);
+
+  /* Движение */
+  --ds-duration: 200ms;
+  --ds-ease: cubic-bezier(0.4, 0, 0.2, 1);
+
+  /* Минимальная цель касания */
+  --ds-tap: 44px;
+}
+
+/* Видимый фокус с клавиатуры для всех интерактивных элементов.
+   Мышь/тач не затрагиваются — только :focus-visible. */
+html :is(a, button, input, select, textarea, summary, [tabindex], [role="button"]):focus-visible {
+  outline: 2px solid var(--ds-focus-ring);
+  outline-offset: 2px;
+}
+
+/* Пропуск навигации и ссылки только для скринридеров, если понадобятся */
+.ds-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* Цель касания ≥ 44px на сенсорных устройствах (витрина, киоск, ТСД) */
+@media (pointer: coarse) {
+  .btn:not(.btn-sm):not(.btn-close),
+  .form-control:not(.form-control-sm),
+  .form-select:not(.form-select-sm) {
+    min-height: var(--ds-tap);
+  }
+  .btn-sm {
+    min-height: 36px;
+    min-width: 36px;
+  }
+}
+
+/* Бейджи Bootstrap по умолчанию 0.75em от родителя (≈10.5px) — не мельче 12px */
+.badge {
+  font-size: max(0.75rem, 0.75em);
+}
+
+/* Крестик Bootstrap: зона нажатия ≥ 44px на мобильных и сенсорных экранах */
+@media (max-width: 767px), (pointer: coarse) {
+  .btn-close {
+    min-width: var(--ds-tap);
+    min-height: var(--ds-tap);
+    background-position: center;
+    box-sizing: border-box;
+  }
+}
+
+/* Уважаем системную настройку «уменьшить движение» */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

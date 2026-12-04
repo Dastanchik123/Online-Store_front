@@ -288,13 +288,13 @@ onUnmounted(() => {
                 </span>
               </td>
               <td class="text-end text-nowrap pe-3 pe-md-4">
-                <button
+                <button aria-label="Редактировать"
                   @click="openEditModal(cat)"
                   class="btn btn-sm btn-outline-primary me-2"
                 >
                   <i class="bi bi-pencil"></i>
                 </button>
-                <button
+                <button aria-label="Удалить"
                   v-if="authStore.hasPermission('categories.delete')"
                   @click="handleDelete(cat.id)"
                   class="btn btn-sm btn-outline-danger"
@@ -438,7 +438,7 @@ onUnmounted(() => {
 .categories-table tbody td {
   padding: 8px 12px;
   vertical-align: middle;
-  font-size: 0.85rem;
+  font-size: 0.875rem;
 }
 
 .category-thumb {

@@ -175,7 +175,7 @@ onMounted(() => {
                 <div>
                   <button
                     v-if="order.status === 'delivered'"
-                    class="btn btn-sm btn-outline-danger me-2"
+                    class="btn btn-sm btn-outline-danger me-2" style="min-height: 44px; min-width: 44px"
                     @click="downloadOrderInvoice(order.id)"
                     title="Скачать накладную (PDF)"
                   >
@@ -183,13 +183,13 @@ onMounted(() => {
                   </button>
                   <NuxtLink
                     :to="`/profile/orders/${order.id}`"
-                    class="btn btn-sm btn-outline-primary me-2"
+                    class="btn btn-sm btn-outline-primary me-2" style="min-height: 44px; min-width: 44px"
                   >
                     Подробнее
                   </NuxtLink>
                   <button
                     v-if="order.status === 'pending'"
-                    class="btn btn-sm btn-outline-danger"
+                    class="btn btn-sm btn-outline-danger" style="min-height: 44px; min-width: 44px"
                     @click="handleCancelOrder(order.id)"
                   >
                     Отменить
@@ -213,7 +213,7 @@ onMounted(() => {
             :class="{ disabled: orders.current_page === 1 }"
           >
             <button
-              class="page-link"
+              class="page-link" style="min-height: 44px; min-width: 44px"
               @click="loadOrders({ page: orders.current_page - 1 })"
             >
               Предыдущая
@@ -225,7 +225,7 @@ onMounted(() => {
             class="page-item"
             :class="{ active: page === orders.current_page }"
           >
-            <button class="page-link" @click="loadOrders({ page })">
+            <button class="page-link" style="min-height: 44px; min-width: 44px" @click="loadOrders({ page })">
               {{ page }}
             </button>
           </li>
@@ -234,7 +234,7 @@ onMounted(() => {
             :class="{ disabled: orders.current_page === orders.last_page }"
           >
             <button
-              class="page-link"
+              class="page-link" style="min-height: 44px; min-width: 44px"
               @click="loadOrders({ page: orders.current_page + 1 })"
             >
               Следующая

@@ -30,7 +30,7 @@
             >Где мой заказ?</NuxtLink
           >
         </li>
-        <li v-if="authStore.isAuthenticated">
+        <li v-if="isAuth">
           <NuxtLink to="/tsd" active-class="active" title="Сканировать товар">
             <i class="bi bi-upc-scan"></i>
           </NuxtLink>
@@ -45,7 +45,7 @@
             <span
               v-if="wishlist.items.value.length > 0"
               class="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-danger"
-              style="font-size: 0.6rem"
+              style="font-size: 0.75rem"
               >{{ wishlist.items.value.length }}</span
             >
           </NuxtLink>
@@ -54,16 +54,16 @@
           <NuxtLink to="/cart" active-class="active" class="position-relative">
             <i class="bi bi-cart"></i>
             <div
-              v-if="cartStore.itemsCount > 0"
+              v-if="cartCount > 0"
               class="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-danger cart-badge"
               :class="{ 'badge-bounce': isBadgeAnimating }"
             >
-              {{ cartStore.itemsCount }}
+              {{ cartCount }}
             </div>
           </NuxtLink>
         </li>
 
-        <li v-if="authStore.isAuthenticated">
+        <li v-if="isAuth">
           <div class="dropdown">
             <button
               class="btn-profile dropdown-toggle"
@@ -96,6 +96,11 @@
               <li v-if="authStore.isCashier || authStore.isAdmin">
                 <NuxtLink class="dropdown-item text-info py-2" to="/cashier">
                   <i class="bi bi-wallet2 me-2"></i>Рабочее место Кассира
+                </NuxtLink>
+              </li>
+              <li v-if="authStore.hasPermission('labels.print_weighted')">
+                <NuxtLink class="dropdown-item text-success py-2" to="/admin/print-labels">
+                  <i class="bi bi-upc-scan me-2"></i>Весовые этикетки
                 </NuxtLink>
               </li>
               <li v-if="authStore.isManager">
@@ -222,7 +227,7 @@
           </ul>
           
           <ul
-            v-if="authStore.isAuthenticated"
+            v-if="isAuth"
             class="mobile-nav-list border-top pt-3 border-secondary border-opacity-25"
           >
               <li class="mb-3 px-2">
@@ -267,6 +272,15 @@
                   <i class="bi bi-wallet2 me-3"></i>Рабочее место Кассира
                 </NuxtLink>
               </li>
+              <li v-if="authStore.hasPermission('labels.print_weighted')">
+                <NuxtLink
+                  to="/admin/print-labels"
+                  @click="isMobileMenuOpen = false"
+                  class="text-success"
+                >
+                  <i class="bi bi-upc-scan me-3"></i>Весовые этикетки
+                </NuxtLink>
+              </li>
               <li v-if="authStore.isManager">
                 <NuxtLink
                   to="/admin/orders"
@@ -298,7 +312,7 @@
         </div>
         <!-- Вход вне прокручиваемого списка: всегда виден внизу экрана,
              даже когда пункты меню не помещаются -->
-        <div v-if="!authStore.isAuthenticated" class="mobile-sidebar-footer">
+        <div v-if="!isAuth" class="mobile-sidebar-footer">
           <NuxtLink
             to="/auth/login"
             @click="isMobileMenuOpen = false"
@@ -316,10 +330,18 @@
 <script setup>
 const authStore = useAuthStore();
 const cartStore = useCartStore();
+// Сервер рендерит гостевую шапку, а вход и корзина лежат в localStorage:
+// показываем их только после монтирования, иначе гидратация расходится
+const mounted = ref(false);
+onMounted(() => { mounted.value = true; });
+const isAuth = computed(() => mounted.value && authStore.isAuthenticated);
+const cartCount = computed(() => (mounted.value ? cartStore.itemsCount : 0));
 const { logout } = useAuth();
 const { getCart } = useCart();
 const wishlist = useWishlist();
-const { fetchPublicSettings, settings } = useSettings();
+const { fetchPublicSettings, settings: rawSettings } = useSettings();
+// Настройки сайта (название, логотип) на клиенте идут из кеша localStorage — на сервере их нет
+const settings = computed(() => (mounted.value ? rawSettings.value : {}));
 
 const isBadgeAnimating = ref(false);
 const isScrolled = ref(false);
@@ -389,7 +411,7 @@ const handleLogoutMobil = async () => {
   /* env(safe-area-inset-*) — установленное PWA на iOS рисует страницу под
      статус-баром (black-translucent), в браузере inset = 0 */
   padding: calc(0.75rem + env(safe-area-inset-top, 0px)) env(safe-area-inset-right, 0px) 0.75rem env(safe-area-inset-left, 0px);
-  transition: all 0.4s cubic-bezier(0.165, 0.84, 0.44, 1);
+  transition: 0.4s cubic-bezier(0.165, 0.84, 0.44, 1); transition-property: background-color, border-color, box-shadow, color, opacity, transform;
   background: #0f172a;
   border-bottom: 1px solid rgba(255, 255, 255, 0.05);
 }
@@ -426,8 +448,9 @@ const handleLogoutMobil = async () => {
 }
 
 .logo {
+  min-height: 44px;
   color: #ffffff;
-  font-size: 1.2rem;
+  font-size: 1.25rem;
   font-weight: 800;
   text-decoration: none;
   letter-spacing: -0.5px;
@@ -454,8 +477,8 @@ const handleLogoutMobil = async () => {
   color: rgba(255, 255, 255, 0.75);
   text-decoration: none;
   font-weight: 500;
-  font-size: 0.95rem;
-  transition: all 0.3s ease;
+  font-size: 1rem;
+  transition: 0.3s ease; transition-property: background-color, border-color, box-shadow, color, opacity, transform;
 }
 
 .menu a:hover {
@@ -473,9 +496,9 @@ const handleLogoutMobil = async () => {
   color: white;
   padding: 0.5rem 1rem;
   border-radius: 50px;
-  font-size: 0.9rem;
+  font-size: 0.875rem;
   font-weight: 500;
-  transition: all 0.3s ease;
+  transition: 0.3s ease; transition-property: background, background-color, border-color, box-shadow, color, opacity, transform;
   display: flex;
   align-items: center;
   gap: 0.5rem;
@@ -506,8 +529,8 @@ const handleLogoutMobil = async () => {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 36px;
-  height: 36px;
+  width: 44px;
+  height: 44px;
 }
 .mobile-badge {
   position: absolute;
@@ -515,7 +538,7 @@ const handleLogoutMobil = async () => {
   right: -4px;
   background: #ef4444;
   color: white;
-  font-size: 0.6rem;
+  font-size: 0.75rem;
   font-weight: 700;
   min-width: 16px;
   height: 16px;
@@ -541,6 +564,9 @@ const handleLogoutMobil = async () => {
   display: flex;
   flex-direction: column;
   box-shadow: -15px 0 35px rgba(0, 0, 0, 0.4);
+  /* Низ меню не должен уходить под системные кнопки: env() — браузер,
+     --safe-area-inset-bottom подставляет Capacitor в Android WebView */
+  padding-bottom: max(env(safe-area-inset-bottom, 0px), var(--safe-area-inset-bottom, 0px));
 }
 
 .mobile-sidebar.open {
@@ -578,14 +604,14 @@ const handleLogoutMobil = async () => {
 .mobile-nav-list li a {
   color: rgba(255, 255, 255, 0.9);
   text-decoration: none;
-  font-size: 1.15rem;
+  font-size: 1.125rem;
   font-weight: 600;
   display: flex;
   align-items: center;
   padding: 1rem 1.25rem;
   border-radius: 16px;
   background: rgba(255, 255, 255, 0.04);
-  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+  transition: 0.3s cubic-bezier(0.4, 0, 0.2, 1); transition-property: background, background-color, border-color, box-shadow, color, opacity, transform;
   border: 1px solid rgba(255, 255, 255, 0.05);
 }
 
@@ -597,7 +623,7 @@ const handleLogoutMobil = async () => {
 }
 
 .mobile-nav-list i {
-  font-size: 1.3rem;
+  font-size: 1.25rem;
 }
 
 /* Свой стиль вместо btn-primary: общий стиль .mobile-nav-list li a перебивал
@@ -610,7 +636,7 @@ const handleLogoutMobil = async () => {
   border-radius: 16px;
   background: #38bdf8;
   color: #0f172a;
-  font-size: 1.1rem;
+  font-size: 1.125rem;
   font-weight: 700;
   text-decoration: none;
   white-space: nowrap;
@@ -623,13 +649,13 @@ const handleLogoutMobil = async () => {
 }
 
 .mobile-auth-btn i {
-  font-size: 1.3rem;
+  font-size: 1.25rem;
 }
 
 .mobile-sidebar-footer {
   flex-shrink: 0;
   margin-top: auto;
-  padding: 1rem 1.5rem calc(1rem + env(safe-area-inset-bottom));
+  padding: 1rem 1.5rem;
   border-top: 1px solid rgba(255, 255, 255, 0.05);
   background: #0f172a;
 }

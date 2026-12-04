@@ -94,7 +94,7 @@ setSeo({
       <nav v-if="lastPage > 1" class="d-flex justify-content-center">
         <ul class="pagination pagination-rounded">
           <li class="page-item" :class="{ disabled: page === 1 }">
-            <button
+            <button aria-label="Предыдущая страница"
               class="page-link"
               @click="page--"
             >
@@ -115,7 +115,7 @@ setSeo({
             </button>
           </li>
           <li class="page-item" :class="{ disabled: page === lastPage }">
-            <button
+            <button aria-label="Следующая страница"
               class="page-link"
               @click="page++"
             >
@@ -134,7 +134,7 @@ setSeo({
 
 <style scoped>
 .blog-card {
-  transition: all 0.3s ease;
+  transition: 0.3s ease; transition-property: background-color, border-color, box-shadow, color, opacity, transform;
 }
 .blog-card:hover {
   transform: translateY(-10px);

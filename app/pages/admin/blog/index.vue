@@ -105,7 +105,7 @@ onMounted(fetchPosts);
                 >
                   <i class="bi bi-pencil"></i>
                 </NuxtLink>
-                <button
+                <button aria-label="Удалить"
                   class="btn btn-sm btn-light rounded-circle text-danger"
                   @click="remove(post.id)"
                 >

@@ -363,7 +363,7 @@ onUnmounted(() => clearInterval(resendTimer));
 }
 
 .auth-title {
-  font-size: 1.85rem;
+  font-size: 1.75rem;
   letter-spacing: -0.02em;
   margin-bottom: 0.5rem;
 }
@@ -375,7 +375,7 @@ onUnmounted(() => clearInterval(resendTimer));
 
 .form-label-premium {
   display: block;
-  font-size: 0.95rem;
+  font-size: 1rem;
   font-weight: 600;
   color: #cbd5e1;
   margin-bottom: 0.75rem;
@@ -387,7 +387,7 @@ onUnmounted(() => clearInterval(resendTimer));
   background: rgba(255, 255, 255, 0.05);
   border: 1px solid rgba(255, 255, 255, 0.15);
   border-radius: 16px;
-  transition: all 0.3s;
+  transition: 0.3s; transition-property: background, background-color, border-color, box-shadow, color, opacity, transform;
   display: flex;
   align-items: center;
 }
@@ -406,7 +406,7 @@ onUnmounted(() => clearInterval(resendTimer));
   padding: 1rem 1rem 1rem 0;
   color: white;
   outline: none;
-  font-size: 1.1rem;
+  font-size: 1.125rem;
 }
 .input-premium-group input::placeholder {
   color: #475569;
@@ -415,18 +415,18 @@ onUnmounted(() => clearInterval(resendTimer));
 .icon-prefix {
   padding: 0 1.25rem;
   color: #64748b;
-  font-size: 1.1rem;
+  font-size: 1.125rem;
 }
 
 /* Номер — крупно: его вводят люди, которым мелкий шрифт неудобен */
 .phone-prefix {
   padding: 0 0.75rem 0 1.25rem;
-  font-size: 1.35rem;
+  font-size: 1.25rem;
   font-weight: 700;
   color: #cbd5e1;
 }
 .input-premium-group .phone-input {
-  font-size: 1.35rem;
+  font-size: 1.25rem;
   font-weight: 700;
   letter-spacing: 0.04em;
 }
@@ -471,7 +471,7 @@ onUnmounted(() => clearInterval(resendTimer));
 
 .error-text {
   color: #fca5a5;
-  font-size: 0.95rem;
+  font-size: 1rem;
   font-weight: 500;
   padding-left: 0.25rem;
 }
@@ -489,7 +489,7 @@ onUnmounted(() => clearInterval(resendTimer));
   padding: 0;
   color: #60a5fa;
   font-weight: 600;
-  font-size: 0.95rem;
+  font-size: 1rem;
 }
 .link-btn:disabled {
   opacity: 0.6;
@@ -497,7 +497,7 @@ onUnmounted(() => clearInterval(resendTimer));
 
 .staff-link {
   color: #64748b;
-  font-size: 0.85rem;
+  font-size: 0.875rem;
   text-decoration: none;
 }
 .staff-link:hover {
@@ -512,8 +512,8 @@ onUnmounted(() => clearInterval(resendTimer));
   border-radius: 16px;
   padding: 1.1rem;
   font-weight: 700;
-  font-size: 1.1rem;
-  transition: all 0.3s;
+  font-size: 1.125rem;
+  transition: 0.3s; transition-property: background, background-color, border-color, box-shadow, color, opacity, transform;
   box-shadow: 0 10px 25px -5px rgba(37, 99, 235, 0.4);
 }
 .btn-auth-primary:hover:not(:disabled) {

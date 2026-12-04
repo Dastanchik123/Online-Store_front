@@ -85,10 +85,13 @@ export const useOrders = () => {
   };
 
   const downloadOrderInvoice = async (id: number | string) => {
-    return await api.downloadFile(
-      `/reports/order/${id}`,
-      `Накладная_№${id}.pdf`
-    );
+    try {
+      await api.downloadFile(`/reports/order/${id}`, `Накладная_№${id}.pdf`);
+    } catch (error: any) {
+      // Кнопки «Накладная» ошибку не ловят — без сообщения нажатие выглядит
+      // так, будто ничего не произошло
+      useUiStore().addToast("Не удалось скачать накладную. Проверьте связь и попробуйте ещё раз", "error");
+    }
   };
 
   const trackOrder = async (orderNumber: string) => {

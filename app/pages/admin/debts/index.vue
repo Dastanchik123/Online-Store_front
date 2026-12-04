@@ -987,7 +987,7 @@ onMounted(() => {
                   >Первый взнос</span
                 >
               </div>
-              <div class="text-muted" style="font-size: 0.65rem">
+              <div class="text-muted" style="font-size: 0.75rem">
                 {{ formatDateTime(paymentModal.debt.created_at) }} •
                 {{ firstInstallmentMethod(paymentModal.debt) }}
               </div>
@@ -999,13 +999,13 @@ onMounted(() => {
             >
               <div>
                 <div class="fw-bold small">{{ formatPrice(pay.amount) }}</div>
-                <div class="text-muted" style="font-size: 0.65rem">
+                <div class="text-muted" style="font-size: 0.75rem">
                   {{ formatDateTime(pay.created_at) }} •
                   {{ translatePaymentMethod(pay.payment_method) }}
                 </div>
               </div>
               <!-- QR-оплату подтвердил банк — её не удаляют -->
-              <button
+              <button aria-label="Удалить"
                 v-if="pay.payment_method !== 'qr'"
                 class="btn btn-sm text-danger p-0"
                 @click="removePayment(pay.id)"
@@ -1054,7 +1054,7 @@ onMounted(() => {
                   <div class="fw-bold small">
                     {{ item.product_name || item.product?.name || "Товар удален" }}
                   </div>
-                  <div class="text-muted" style="font-size: 0.7rem">
+                  <div class="text-muted" style="font-size: 0.75rem">
                     SKU: {{ item.product_sku || item.product?.sku || "N/A" }}
                   </div>
                 </td>
@@ -1144,7 +1144,7 @@ onMounted(() => {
   display: inline-block;
   transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1);
   color: #64748b;
-  font-size: 1.1rem;
+  font-size: 1.125rem;
   vertical-align: middle;
 }
 .accordion-arrow.is-expanded {
@@ -1158,7 +1158,7 @@ onMounted(() => {
   background-color: #fcfcfc;
 }
 .tiny {
-  font-size: 0.65rem;
+  font-size: 0.75rem;
 }
 .items-details-row {
   background-color: #f8fafc !important;

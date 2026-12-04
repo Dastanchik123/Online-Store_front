@@ -76,6 +76,13 @@ const barcodeBuffer = ref("");
 const lastBarcodeKeyTime = ref(0);
 const isBarcodeLookup = ref(false);
 
+// Повторный скан того же товара: фокус после первого скана стоит в поле
+// "Кол-во", и общий handleGlobalKeydown его не трогает (это input). Поэтому
+// серию символов ловим прямо в поле — см. handleQtyKeydown.
+// base — количество до начала серии, typed — всё, что пришло в поле,
+// allFast — все символы серии шли быстрее человека (сканер).
+const qtySession = { index: null, base: null, typed: "", allFast: true, lastTime: 0 };
+
 const today = new Date().toLocaleDateString("en-CA");
 const filters = ref({
   date_from: today,
@@ -509,6 +516,65 @@ const focusQuantityInput = async (index) => {
   }
 };
 
+// Символы не перехватываем: они попадают в поле как обычно, а решение
+// "скан или количество" принимаем по Enter по накопленной серии:
+// - длинная серия (>= 8 символов — длина EAN-8/EAN-13, такое количество
+//   не вводят) — это штрих-код, даже если сканер шлёт символы медленно;
+// - короткая серия, все символы которой шли быстрее человека — тоже скан.
+// В обоих случаях поле возвращается к значению до серии и товар
+// добавляется в накладную (как при сканировании вне поля).
+// Раньше порог 40 мс сбрасывал буфер на каждом символе медленного
+// сканера, и по Enter код терялся, а в поле "Кол-во" оставался штрих-код.
+const QTY_SCAN_MAX_GAP_MS = 40;
+const BARCODE_MIN_LENGTH = 8;
+
+const resetQtySession = () => {
+  qtySession.index = null;
+  qtySession.base = null;
+  qtySession.typed = "";
+  qtySession.allFast = true;
+  qtySession.lastTime = 0;
+};
+
+const handleQtyKeydown = (e, index) => {
+  if (e.key === "Enter") {
+    const { base, typed, allFast } = qtySession;
+    const item = form.value.items[index];
+    resetQtySession();
+
+    const isScan =
+      typed.length >= BARCODE_MIN_LENGTH || (typed.length > 2 && allFast);
+    if (isScan && item && base !== null) {
+      e.preventDefault();
+      item.quantity = base;
+      addItemByBarcode(typed);
+    }
+    return;
+  }
+
+  if (e.key === "Backspace" || e.key === "Delete") {
+    // Ручная правка — это не скан
+    resetQtySession();
+    qtySession.allFast = false;
+    return;
+  }
+
+  if (e.key.length !== 1) return;
+
+  const now = Date.now();
+  if (qtySession.base === null || qtySession.index !== index) {
+    // Первый символ серии: значение в модели ещё не изменено, запоминаем его
+    qtySession.index = index;
+    qtySession.base = form.value.items[index].quantity;
+    qtySession.typed = "";
+    qtySession.allFast = true;
+  } else if (now - qtySession.lastTime > QTY_SCAN_MAX_GAP_MS) {
+    qtySession.allFast = false;
+  }
+  qtySession.lastTime = now;
+  qtySession.typed += e.key;
+};
+
 const addItem = (product) => {
   const existingIndex = form.value.items.findIndex(
     (i) => i.product_id === product.id,
@@ -916,7 +982,7 @@ onUnmounted(() => {
           Всего записей: <span class="text-dark">{{ purchaseData.total }}</span>
         </div>
         <div class="d-flex align-items-center gap-2">
-          <button class="btn btn-sm btn-light rounded-pill px-3" :disabled="filters.page <= 1" @click="changePage(filters.page - 1)">
+          <button aria-label="Предыдущая страница" class="btn btn-sm btn-light rounded-pill px-3" :disabled="filters.page <= 1" @click="changePage(filters.page - 1)">
             <i class="bi bi-chevron-left"></i>
           </button>
           <span class="small fw-bold">{{ filters.page }} / {{ purchaseData.last_page }}</span>
@@ -1033,7 +1099,7 @@ onUnmounted(() => {
               <thead class="bg-light sticky-top" style="z-index: 5">
                 <tr
                   style="
-                    font-size: 0.7rem;
+                    font-size: 0.75rem;
                     color: #64748b;
                     text-transform: uppercase;
                   "
@@ -1081,7 +1147,7 @@ onUnmounted(() => {
                       <button
                         type="button"
                         class="btn py-0 px-2"
-                        style="font-size: 10px"
+                        style="font-size: 0.75rem"
                         :class="item.is_package ? 'btn-primary' : 'btn-outline-secondary'"
                         @click="toggleItemPackageMode(item, true)"
                       >
@@ -1090,7 +1156,7 @@ onUnmounted(() => {
                       <button
                         type="button"
                         class="btn py-0 px-2"
-                        style="font-size: 10px"
+                        style="font-size: 0.75rem"
                         :class="!item.is_package ? 'btn-primary' : 'btn-outline-secondary'"
                         @click="toggleItemPackageMode(item, false)"
                       >
@@ -1105,12 +1171,13 @@ onUnmounted(() => {
                       type="number"
                       class="form-control form-control-sm border-0 bg-light rounded-pill text-center font-monospace"
                       min="1"
+                      @keydown="(e) => handleQtyKeydown(e, index)"
                       @keyup.enter="$event.target.blur()"
                     />
                     <div
                       v-if="item.package_unit && item.is_package"
                       class="text-muted text-center mt-1"
-                      style="font-size: 10px"
+                      style="font-size: 0.75rem"
                     >
                       = {{ (item.quantity * item.package_size).toLocaleString("ru-RU") }} {{ item.unit }}
                     </div>
@@ -1126,7 +1193,7 @@ onUnmounted(() => {
                       />
                       <span
                         class="input-group-text border-0 bg-light rounded-end-pill pe-2 text-muted"
-                        style="font-size: 0.6rem"
+                        style="font-size: 0.75rem"
                         >сом</span
                       >
                     </div>
@@ -1142,7 +1209,7 @@ onUnmounted(() => {
                       />
                       <span
                         class="input-group-text border-0 bg-light rounded-end-pill pe-2 text-muted"
-                        style="font-size: 0.6rem"
+                        style="font-size: 0.75rem"
                         >сом</span
                       >
                     </div>
@@ -1164,7 +1231,7 @@ onUnmounted(() => {
                       >
                         <i class="bi bi-tag"></i>
                       </button>
-                      <button
+                      <button aria-label="Убрать"
                         class="btn btn-sm btn-link text-danger p-1"
                         @click="removeItem(index)"
                       >
@@ -1719,12 +1786,12 @@ onUnmounted(() => {
 .btn-tab {
   background: transparent;
   border: none;
-  font-size: 0.85rem;
+  font-size: 0.875rem;
   font-weight: 700;
   padding: 0.6rem 1.2rem;
   border-radius: 50px;
   color: rgba(255, 255, 255, 0.6);
-  transition: all 0.3s;
+  transition: 0.3s; transition-property: background, background-color, border-color, box-shadow, color, opacity, transform;
 }
 
 .btn-tab.active {
@@ -1741,7 +1808,7 @@ onUnmounted(() => {
 thead th {
   background: #f8fafc;
   color: #64748b;
-  font-size: 0.7rem;
+  font-size: 0.75rem;
   font-weight: 800;
   text-transform: uppercase;
   letter-spacing: 0.05em;
@@ -1784,8 +1851,8 @@ thead th {
   display: flex;
   align-items: center;
   justify-content: center;
-  transition: all 0.2s;
-  font-size: 0.85rem;
+  transition: 0.2s; transition-property: background-color, border-color, box-shadow, color, opacity, transform;
+  font-size: 0.875rem;
 }
 .pagination-premium li.active button {
   background: #38bdf8;
@@ -1816,7 +1883,7 @@ thead th {
   padding: 1rem 2rem;
   border-radius: 50px;
   font-weight: 800;
-  transition: all 0.3s;
+  transition: 0.3s; transition-property: background, background-color, border-color, box-shadow, color, opacity, transform;
 }
 
 .btn-receive-large:hover:not(:disabled) {
@@ -1920,7 +1987,7 @@ thead th {
   .receipt-table .rc-sale::before {
     content: attr(data-label);
     display: block;
-    font-size: 0.62rem;
+    font-size: 0.75rem;
     font-weight: 700;
     color: #94a3b8;
     text-transform: uppercase;

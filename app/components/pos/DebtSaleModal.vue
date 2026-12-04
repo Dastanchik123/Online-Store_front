@@ -614,7 +614,7 @@ onUnmounted(() => clearTimeout(searchTimer));
   align-items: center;
   gap: 0.5rem;
   margin-bottom: 0.5rem;
-  font-size: 0.8rem;
+  font-size: 0.875rem;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.02em;
@@ -626,7 +626,7 @@ onUnmounted(() => clearTimeout(searchTimer));
   display: grid;
   place-items: center;
   border-radius: 50%;
-  font-size: 0.7rem;
+  font-size: 0.75rem;
   color: #fff;
   background: var(--bs-primary);
 }
@@ -708,7 +708,7 @@ onUnmounted(() => clearTimeout(searchTimer));
   background: var(--bs-tertiary-bg);
 }
 .debt-remainder {
-  font-size: 1.6rem;
+  font-size: 1.5rem;
   color: var(--bs-primary);
 }
 .debt-error {

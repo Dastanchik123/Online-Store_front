@@ -541,7 +541,7 @@ onBeforeUnmount(() =>
             ></span>
             <i v-else class="bi bi-search"></i>
           </button>
-          <button
+          <button aria-label="Открыть камеру"
             class="scan-camera-btn"
             :disabled="loadingProduct"
             @click="openCamera"
@@ -557,7 +557,7 @@ onBeforeUnmount(() =>
       <div v-if="showCamera" class="camera-status-card">
         <span class="camera-status-dot"></span>
         <span class="camera-status-label">Сканирование камерой…</span>
-        <button
+        <button aria-label="Фонарик"
           v-if="torchSupported"
           class="camera-torch-inline"
           :class="{ active: torchOn }"
@@ -565,7 +565,7 @@ onBeforeUnmount(() =>
         >
           <i class="bi" :class="torchOn ? 'bi-flashlight' : 'bi-flashlight-off'"></i>
         </button>
-        <button class="close-btn" @click="closeCamera">
+        <button aria-label="Закрыть" class="close-btn" @click="closeCamera">
           <i class="bi bi-x-lg"></i>
         </button>
         <video ref="cameraVideoEl" class="camera-video-hidden" muted playsinline></video>
@@ -625,7 +625,7 @@ onBeforeUnmount(() =>
             @keyup.enter="$event.target.blur()"
           />
 
-          <button class="pending-remove-btn" @click="removePendingItem(item)">
+          <button aria-label="Убрать из списка" class="pending-remove-btn" @click="removePendingItem(item)">
             <i class="bi bi-x-lg"></i>
           </button>
         </div>
@@ -673,7 +673,7 @@ onBeforeUnmount(() =>
       <div class="checkout-modal">
         <div class="d-flex justify-content-between align-items-center mb-3">
           <div class="fw-bold">QR для кассы</div>
-          <button class="close-btn" @click="closeCheckoutModal">
+          <button aria-label="Закрыть" class="close-btn" @click="closeCheckoutModal">
             <i class="bi bi-x-lg"></i>
           </button>
         </div>
@@ -725,7 +725,7 @@ onBeforeUnmount(() =>
 .back-link,
 .cart-link {
   color: white;
-  font-size: 1.1rem;
+  font-size: 1.125rem;
   width: 32px;
   display: flex;
   align-items: center;
@@ -741,7 +741,7 @@ onBeforeUnmount(() =>
   right: -2px;
   background: #ef4444;
   color: white;
-  font-size: 0.65rem;
+  font-size: 0.75rem;
   font-weight: 700;
   border-radius: 999px;
   padding: 0.05rem 0.35rem;
@@ -749,11 +749,11 @@ onBeforeUnmount(() =>
 
 .header-title {
   text-align: center;
-  font-size: 0.9rem;
+  font-size: 0.875rem;
 }
 
 .header-title small {
-  font-size: 0.7rem;
+  font-size: 0.75rem;
 }
 
 .tsd-body {
@@ -773,7 +773,7 @@ onBeforeUnmount(() =>
 }
 
 .scan-label {
-  font-size: 0.85rem;
+  font-size: 0.875rem;
   color: #64748b;
   font-weight: 600;
   margin-bottom: 0.5rem;
@@ -791,7 +791,7 @@ onBeforeUnmount(() =>
   border: 2px solid #e2e8f0;
   border-radius: 0.6rem;
   padding: 0.6rem 0.65rem;
-  font-size: 0.95rem;
+  font-size: 1rem;
   min-height: 42px;
 }
 
@@ -808,7 +808,7 @@ onBeforeUnmount(() =>
   border-radius: 0.6rem;
   background: #38bdf8;
   color: white;
-  font-size: 1.05rem;
+  font-size: 1.125rem;
   flex-shrink: 0;
 }
 
@@ -825,7 +825,7 @@ onBeforeUnmount(() =>
   background: #e0f2fe;
   color: #0284c7;
   flex-shrink: 0;
-  font-size: 1.1rem;
+  font-size: 1.125rem;
 }
 
 .scan-camera-btn:disabled {
@@ -860,7 +860,7 @@ onBeforeUnmount(() =>
 
 .camera-status-label {
   flex: 1;
-  font-size: 0.9rem;
+  font-size: 0.875rem;
   color: #334155;
   font-weight: 600;
 }
@@ -902,7 +902,7 @@ onBeforeUnmount(() =>
   padding: 0.65rem 0.85rem;
   border-radius: 0.75rem;
   text-align: center;
-  font-size: 0.9rem;
+  font-size: 0.875rem;
 }
 
 .camera-retry-btn {
@@ -914,7 +914,7 @@ onBeforeUnmount(() =>
   font-weight: 700;
   padding: 0.35rem 0.9rem;
   border-radius: 0.5rem;
-  font-size: 0.85rem;
+  font-size: 0.875rem;
 }
 
 .candidates-box {
@@ -929,7 +929,7 @@ onBeforeUnmount(() =>
   font-weight: 600;
   margin-bottom: 0.5rem;
   color: #64748b;
-  font-size: 0.8rem;
+  font-size: 0.875rem;
 }
 
 .candidate-row {
@@ -956,7 +956,7 @@ onBeforeUnmount(() =>
   justify-content: space-between;
   font-weight: 700;
   color: #1e293b;
-  font-size: 0.9rem;
+  font-size: 0.875rem;
   margin-bottom: 0.5rem;
 }
 
@@ -996,7 +996,7 @@ onBeforeUnmount(() =>
 }
 
 .pending-name {
-  font-size: 0.85rem;
+  font-size: 0.875rem;
   font-weight: 700;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1011,7 +1011,7 @@ onBeforeUnmount(() =>
   width: 34px;
   text-align: center;
   font-weight: 700;
-  font-size: 0.9rem;
+  font-size: 0.875rem;
   border: 1px solid #e2e8f0;
   border-radius: 0.4rem;
   padding: 0.15rem 0;
@@ -1078,7 +1078,7 @@ onBeforeUnmount(() =>
   font-weight: 700;
   margin-bottom: 0.65rem;
   color: #1e293b;
-  font-size: 0.95rem;
+  font-size: 1rem;
 }
 
 .checkout-btn {
@@ -1089,7 +1089,7 @@ onBeforeUnmount(() =>
   background: #16a34a;
   color: white;
   font-weight: 700;
-  font-size: 0.95rem;
+  font-size: 1rem;
   margin-bottom: 0.85rem;
   display: flex;
   align-items: center;
@@ -1101,7 +1101,7 @@ onBeforeUnmount(() =>
   border-radius: 999px;
   padding: 0.1rem 0.55rem;
   margin-left: 0.5rem;
-  font-size: 0.85rem;
+  font-size: 0.875rem;
 }
 
 .checkout-overlay {
@@ -1145,7 +1145,7 @@ onBeforeUnmount(() =>
 
 .log-qty {
   font-weight: 700;
-  font-size: 0.9rem;
+  font-size: 0.875rem;
   color: #0284c7;
   white-space: nowrap;
 }
