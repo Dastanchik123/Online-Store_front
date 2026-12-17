@@ -293,12 +293,6 @@ const print = async () => {
       </div>
     </div>
 
-    <AdminWeightedLabelCard
-      v-if="canPrintWeighted"
-      :initial-product-id="route.query.product"
-      class="mb-3 mb-md-4"
-    />
-
     <template v-if="canUseQueue">
     <div v-if="queue.length === 0" class="card border-0 shadow-sm rounded-4 p-5 text-center text-muted">
       <i class="bi bi-tags fs-1 mb-3 opacity-50"></i>
@@ -471,6 +465,13 @@ const print = async () => {
     </div>
 
     </template>
+
+    <!-- Весовые товары — внизу страницы: при большом списке они не отодвигают очередь печати -->
+    <AdminWeightedLabelCard
+      v-if="canPrintWeighted"
+      :initial-product-id="route.query.product"
+      class="mt-3 mt-md-4"
+    />
 
     <AdminProductPickerModal
       v-if="canUseQueue"
