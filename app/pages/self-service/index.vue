@@ -78,9 +78,11 @@ const visibleProducts = computed(() => {
   const q = searchQuery.value.trim().toLowerCase();
   if (!q) return [];
 
-  return catalogProducts.value.filter(
+  const direct = catalogProducts.value.filter(
     (p) => p.name?.toLowerCase().includes(q) || String(p.sku || "").toLowerCase().includes(q),
   );
+  // Ничего не нашлось — скорее всего опечатка покупателя
+  return direct.length ? direct : fuzzyFilter(catalogProducts.value, q);
 });
 
 // ───── Экранная клавиатура для моноблоков (см. components/pos/OnScreenKeyboard.vue) —

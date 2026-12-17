@@ -7,7 +7,9 @@ const props = defineProps<{ data: any | null; pending: boolean; error: string | 
 defineEmits<{ (e: "retry"): void }>();
 
 const metric = ref<"revenue" | "units">("revenue");
-const W = 800, H = 260;
+const root = ref<HTMLElement | null>(null);
+const W = useSrWidth(root);
+const H = 260;
 const M = { l: 56, r: 44, t: 12, b: 28 };
 const rows = computed<any[]>(() => props.data?.channel_comparison?.rows || []);
 const bucket = computed(() => props.data?.channel_comparison?.bucket || "week");
@@ -20,24 +22,23 @@ const ticks = computed(() => {
   for (let t = 0; t <= scale.value.max + 1e-9; t += scale.value.step) o.push(t);
   return o;
 });
-const plotW = W - M.l - M.r;
+const plotW = computed(() => W.value - M.l - M.r);
 const plotH = H - M.t - M.b;
-const band = computed(() => plotW / Math.max(n.value, 1));
+const band = computed(() => plotW.value / Math.max(n.value, 1));
 const bw = computed(() => Math.max(2, Math.min(band.value * 0.36, 24)));
 const y = (val: number) => M.t + plotH - (val / scale.value.max) * plotH;
 const yPct = (p: number) => M.t + plotH - (p / 100) * plotH;
 const cx = (i: number) => M.l + (i + 0.5) * band.value;
-const every = computed(() => Math.max(1, Math.ceil(n.value / Math.floor(plotW / 64))));
+const every = computed(() => Math.max(1, Math.ceil(n.value / Math.floor(plotW.value / 64))));
 const line = computed(() => rows.value.map((r, i) => `${cx(i).toFixed(1)},${yPct(r.self_share_pct).toFixed(1)}`).join(" "));
 const fmtVal = (x: number) => (metric.value === "revenue" ? fmtMoney(x, props.currency) : fmtQty(x));
 
 const active = ref<number | null>(null);
-const root = ref<HTMLElement | null>(null);
 const onMove = (e: PointerEvent) => {
   const svg = root.value?.querySelector("svg");
   if (!svg) return;
   const rect = svg.getBoundingClientRect();
-  const i = Math.floor((((e.clientX - rect.left) / rect.width) * W - M.l) / band.value);
+  const i = Math.floor((((e.clientX - rect.left) / rect.width) * W.value - M.l) / band.value);
   active.value = i >= 0 && i < n.value ? i : null;
 };
 const onKey = (e: KeyboardEvent) => {
@@ -51,7 +52,7 @@ const onKey = (e: KeyboardEvent) => {
 const tip = computed(() => {
   const i = active.value;
   if (i === null || !rows.value[i]) return null;
-  return { r: rows.value[i], left: (cx(i) / W) * 100, top: (y(Math.max(v(rows.value[i], "cashier"), v(rows.value[i], "self"))) / H) * 100 };
+  return { r: rows.value[i], left: (cx(i) / W.value) * 100, top: (y(Math.max(v(rows.value[i], "cashier"), v(rows.value[i], "self"))) / H) * 100 };
 });
 const aria = computed(() => `Сравнение каналов по ${bucket.value === "month" ? "месяцам" : bucket.value === "week" ? "неделям" : "дням"}: ${n.value} периодов. Стрелки влево и вправо — значения.`);
 const hasData = computed(() => !!props.data);

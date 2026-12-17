@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Только для APK, который раздаём сами (assembleDebug): приложение ставит
+     свой новый APK (ApkUpdaterPlugin). В сборку для Google Play (bundleRelease)
+     это разрешение попадать не должно — магазин запрещает обновляться в обход себя. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+</manifest>

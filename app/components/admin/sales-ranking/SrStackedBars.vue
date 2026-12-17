@@ -12,7 +12,8 @@ const props = defineProps<{
   subject?: string; // «Динамика продаж», «Динамика товара»
 }>();
 
-const W = 800;
+const root = ref<HTMLElement | null>(null);
+const W = useSrWidth(root);
 const H = computed(() => props.height ?? 280);
 const M = { l: 56, r: 12, t: 12, b: 28 };
 const COLORS = ["#4338ca", "#0e7490", "#b45309", "#be185d", "#4d7c0f"];
@@ -34,14 +35,14 @@ const ticks = computed(() => {
   for (let v = 0; v <= scale.value.max + 1e-9; v += scale.value.step) out.push(v);
   return out;
 });
-const plotW = W - M.l - M.r;
+const plotW = computed(() => W.value - M.l - M.r);
 const plotH = computed(() => H.value - M.t - M.b);
-const band = computed(() => plotW / Math.max(n.value, 1));
+const band = computed(() => plotW.value / Math.max(n.value, 1));
 const bw = computed(() => Math.max(2, Math.min(band.value * 0.72, 40)));
 const y = (v: number) => M.t + plotH.value - (v / scale.value.max) * plotH.value;
 const cx = (i: number) => M.l + (i + 0.5) * band.value;
 
-const labelEvery = computed(() => Math.max(1, Math.ceil(n.value / Math.floor(plotW / 64))));
+const labelEvery = computed(() => Math.max(1, Math.ceil(n.value / Math.floor(plotW.value / 64))));
 const fmtVal = (v: number) => (props.metric === "revenue" ? fmtMoney(v, props.currency) : fmtQty(v));
 
 const total = computed(() => props.points.reduce((s, p) => s + cashier(p) + self(p), 0));
@@ -52,13 +53,12 @@ const aria = computed(
 );
 
 const active = ref<number | null>(null);
-const root = ref<HTMLElement | null>(null);
 
 const onMove = (e: PointerEvent) => {
   const el = root.value?.querySelector("svg");
   if (!el) return;
   const rect = el.getBoundingClientRect();
-  const x = ((e.clientX - rect.left) / rect.width) * W;
+  const x = ((e.clientX - rect.left) / rect.width) * W.value;
   const i = Math.floor((x - M.l) / band.value);
   active.value = i >= 0 && i < n.value ? i : null;
 };
@@ -78,7 +78,7 @@ const tip = computed(() => {
   if (i === null || !props.points[i]) return null;
   const p = props.points[i];
   const top = comparing.value ? Math.max(...props.compare!.map((c: any) => c[props.metric][i] || 0)) : cashier(p) + self(p);
-  return { i, p, left: (cx(i) / W) * 100, top: (y(top) / H.value) * 100 };
+  return { i, p, left: (cx(i) / W.value) * 100, top: (y(top) / H.value) * 100 };
 });
 const polyline = (series: number[]) => series.map((v, i) => `${cx(i).toFixed(1)},${y(v).toFixed(1)}`).join(" ");
 </script>

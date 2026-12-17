@@ -11,6 +11,7 @@
 //                                                         (локальный бэкенд через туннель Cloudflare)
 //
 // Затем APK: cd android && gradlew assembleDebug (или bundleRelease для Play).
+// Выпустить обновление для телефонов — scripts/release-mobile.mjs (он зовёт этот скрипт сам).
 import { spawnSync } from "node:child_process";
 import os from "node:os";
 import { existsSync } from "node:fs";
@@ -73,6 +74,8 @@ const run = (cmd, cmdArgs, extraEnv) => {
   if (r.status !== 0) process.exit(r.status ?? 1);
 };
 
+if (args["app-version"]) env.NUXT_PUBLIC_APP_VERSION = args["app-version"];
+
 // Push включаем, только если подключён Firebase: без google-services.json
 // регистрация push на Android роняет приложение
 const hasFirebase = existsSync("android/app/google-services.json");
@@ -87,7 +90,10 @@ run("node", ["node_modules/nuxt/bin/nuxt.mjs", "generate"], {
   NUXT_TARGET: "capacitor",
   NUXT_BUILD_DIR: ".nuxt-capacitor",
 });
-run("node", ["node_modules/@capacitor/cli/bin/capacitor", "sync", "android"], { CAP_MODE: mode });
+run("node", ["node_modules/@capacitor/cli/bin/capacitor", "sync", "android"], {
+  CAP_MODE: mode,
+  CAP_API_BASE: env.NUXT_PUBLIC_API_BASE,
+});
 console.log(
   `\nГотово. APK: cd android && gradlew assembleDebug  →  android/app/build/outputs/apk/debug/app-debug.apk` +
     (mode === "lan"

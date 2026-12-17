@@ -27,6 +27,16 @@ const passwordForm = ref({ password: "" });
 // заполненное значение = заменить
 const staffForm = ref({ staff_pin: "", badge_code: "" });
 const fileInput = ref(null);
+// Просмотр фото клиента по клику на аватар
+const photoViewer = ref(false);
+const onViewerKey = (e) => {
+  if (e.key === "Escape") photoViewer.value = false;
+};
+watch(photoViewer, (open) => {
+  if (open) window.addEventListener("keydown", onViewerKey);
+  else window.removeEventListener("keydown", onViewerKey);
+});
+onBeforeUnmount(() => window.removeEventListener("keydown", onViewerKey));
 
 const config = useRuntimeConfig();
 
@@ -66,8 +76,9 @@ const triggerFileInput = () => {
   fileInput.value.click();
 };
 
-const handleFileUpload = async (event) => {
-  const file = event.target.files[0];
+const handleFileUpload = async (eventOrFile) => {
+  const file = eventOrFile?.target ? eventOrFile.target.files[0] : eventOrFile;
+  const event = eventOrFile?.target ? eventOrFile : null;
   if (!file) return;
 
   const formData = new FormData();
@@ -83,7 +94,7 @@ const handleFileUpload = async (event) => {
     console.error(e);
   } finally {
     isSaving.value = false;
-    event.target.value = ""; 
+    if (event) event.target.value = "";
   }
 };
 
@@ -277,8 +288,13 @@ onMounted(loadData);
           <div class="card-header border-0 p-4 text-center bg-light-gradient">
             <div
               class="position-relative mx-auto mb-3"
-              style="width: 100px; height: 100px; cursor: pointer"
-              @click="triggerFileInput"
+              style="width: 100px; height: 100px"
+              :style="{ cursor: user.avatar_url ? 'zoom-in' : 'default' }"
+              :role="user.avatar_url ? 'button' : undefined"
+              :tabindex="user.avatar_url ? 0 : undefined"
+              :aria-label="user.avatar_url ? 'Открыть фото' : undefined"
+              @click="user.avatar_url && (photoViewer = true)"
+              @keydown.enter="user.avatar_url && (photoViewer = true)"
             >
               <div
                 v-if="user.avatar_url"
@@ -312,6 +328,15 @@ onMounted(loadData);
               @change="handleFileUpload"
             />
 
+            <div class="d-flex justify-content-center mb-2">
+              <CommonPhotoPicker
+                :model-value="null"
+                :size="0"
+                compact
+                class="user-photo-picker"
+                @update:model-value="handleFileUpload"
+              />
+            </div>
             <h4 class="fw-bold mb-1">{{ user.name }}</h4>
             <p class="text-muted mb-0 small">{{ user.email }}</p>
             <div class="mt-2">
@@ -525,7 +550,7 @@ onMounted(loadData);
                       </td>
                       <td class="text-end pe-4 mobile-actions">
                         <NuxtLink
-                          :to="`/admin/orders?search=${order.id}`"
+                          :to="`/admin/orders?order=${order.id}`"
                           class="btn btn-sm btn-outline-primary rounded-pill px-3"
                         >
                           Открыть
@@ -676,10 +701,41 @@ onMounted(loadData);
         </div>
       </div>
     </div>
-  </div>
+    <Teleport to="body">
+    <Transition name="pv-fade">
+      <div
+        v-if="photoViewer && user?.avatar_url"
+        class="pv-back"
+        role="dialog"
+        aria-modal="true"
+        :aria-label="`Фото: ${user.name}`"
+        @click.self="photoViewer = false"
+      >
+        <button type="button" class="pv-close" aria-label="Закрыть" @click="photoViewer = false">
+          <i class="bi bi-x-lg"></i>
+        </button>
+        <figure class="pv-fig">
+          <img :src="getImageUrl(user.avatar_url)" :alt="user.name" class="pv-img" />
+          <figcaption class="pv-cap">{{ user.name }}</figcaption>
+        </figure>
+      </div>
+    </Transition>
+  </Teleport>
+</div>
+
 </template>
 
 <style scoped>
+.pv-back { position: fixed; inset: 0; z-index: 3000; background: rgba(8,12,24,.88); display: flex; align-items: center; justify-content: center; padding: 16px; }
+.pv-fig { margin: 0; max-width: min(92vw, 900px); text-align: center; }
+.pv-img { max-width: 100%; max-height: 80vh; border-radius: 16px; object-fit: contain; box-shadow: 0 10px 40px rgba(0,0,0,.5); }
+.pv-cap { color: #fff; font-weight: 700; margin-top: 12px; }
+.pv-close { position: absolute; top: 14px; right: 14px; width: 44px; height: 44px; border-radius: 50%; border: 0; background: rgba(255,255,255,.15); color: #fff; font-size: 1.1rem; }
+.pv-close:hover { background: rgba(255,255,255,.3); }
+.pv-fade-enter-active, .pv-fade-leave-active { transition: opacity .18s ease; }
+.pv-fade-enter-from, .pv-fade-leave-to { opacity: 0; }
+@media (prefers-reduced-motion: reduce) { .pv-fade-enter-active, .pv-fade-leave-active { transition: none; } }
+.user-photo-picker :deep(.pp-thumb) { display: none; }
 .bg-light-gradient {
   background: linear-gradient(180deg, #f8f9fa 0%, #e9ecef 100%);
 }

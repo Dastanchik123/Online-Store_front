@@ -8,5 +8,6 @@
     <PwaOfflineIndicator />
     <PwaUpdatePrompt />
     <NativeOfflineScreen />
+    <NativeApkUpdatePrompt />
   </ClientOnly>
 </template>

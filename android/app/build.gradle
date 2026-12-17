@@ -1,5 +1,8 @@
 apply plugin: 'com.android.application'
 
+// Версию ведёт scripts/release-mobile.mjs: versionCode обязан расти с каждым APK
+def appVersion = new groovy.json.JsonSlurper().parse(file('../app-version.json'))
+
 android {
     namespace = "kg.kurulush.store"
     compileSdk = rootProject.ext.compileSdkVersion
@@ -7,8 +10,8 @@ android {
         applicationId "kg.kurulush.store"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 2
-        versionName "1.1"
+        versionCode appVersion.versionCode
+        versionName appVersion.versionName
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.

@@ -96,6 +96,13 @@ const formatPrice = (price) =>
   parseFloat(price || 0).toLocaleString("ru-RU") + " сом";
 
 const showPrinterModal = ref(false);
+
+// Галочки сохраняются сразу, как и остальные настройки этого окна
+const receiptPrefs = ref({ print: true, ask: false });
+onMounted(() => {
+  receiptPrefs.value = getReceiptPrefs();
+});
+const saveReceiptPrint = () => saveReceiptPrefs(receiptPrefs.value);
 const showHistoryModal = ref(false);
 const showReturnModal = ref(false);
 
@@ -252,7 +259,7 @@ onMounted(async () => {
             Оперативный учет оплат и задолженностей.
           </p>
         </div>
-        <div class="col-auto d-flex gap-2">
+        <div class="col-auto d-flex align-items-center gap-2">
           <NuxtLink
             v-if="authStore.isAdmin"
             to="/admin"
@@ -350,6 +357,20 @@ onMounted(async () => {
               </div>
             </button>
           </div>
+          <div v-if="authStore.hasPermission('debts.view')" class="col-md-4">
+            <NuxtLink
+              to="/cashier/debts"
+              class="action-btn p-4 rounded-4 d-flex align-items-center text-decoration-none border h-100"
+            >
+              <div class="icon-box bg-warning text-dark rounded-3 me-3">
+                <i class="bi bi-person-exclamation fs-4"></i>
+              </div>
+              <div>
+                <div class="fw-bold text-dark">Долги</div>
+                <small class="text-muted">Принять оплату долга</small>
+              </div>
+            </NuxtLink>
+          </div>
           <div v-if="authStore.hasPermission('labels.print_weighted')" class="col-md-4">
             <NuxtLink
               to="/admin/print-labels"
@@ -402,6 +423,34 @@ onMounted(async () => {
             ></button>
           </div>
           <div class="modal-body p-4 pt-0">
+            <div class="mb-4 p-3 border rounded-3">
+              <div class="form-check mb-2">
+                <input
+                  id="receiptPrintOnPay"
+                  v-model="receiptPrefs.print"
+                  class="form-check-input"
+                  type="checkbox"
+                  @change="saveReceiptPrint"
+                />
+                <label class="form-check-label fw-bold" for="receiptPrintOnPay">
+                  Печатать чек при оплате
+                </label>
+              </div>
+              <div class="form-check">
+                <input
+                  id="receiptAskBeforePrint"
+                  v-model="receiptPrefs.ask"
+                  class="form-check-input"
+                  type="checkbox"
+                  :disabled="!receiptPrefs.print"
+                  @change="saveReceiptPrint"
+                />
+                <label class="form-check-label" for="receiptAskBeforePrint">
+                  Спрашивать каждый раз перед печатью
+                </label>
+              </div>
+            </div>
+
             <div class="mb-3" v-if="isThermalSupported()">
               <div
                 class="d-flex justify-content-between align-items-center mb-2"

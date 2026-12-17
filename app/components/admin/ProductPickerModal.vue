@@ -232,6 +232,8 @@ const pickProduct = (product) => {
             type="text"
             class="form-control border-0 bg-light"
             placeholder="Поиск товара по названию или SKU..."
+            enterkeyhint="search"
+            autocomplete="off"
           />
         </div>
       </div>
@@ -357,6 +359,30 @@ const pickProduct = (product) => {
   .picker-wrap {
     height: 70vh;
     height: 70dvh;
+  }
+  /* Поиск — сверху: снизу его закрывала клавиатура, а список был виден
+     на 2–3 строки */
+  .picker-search {
+    order: -1;
+    border-top: none;
+    margin-top: 0;
+    padding-top: 0;
+    margin-bottom: 0.5rem;
+  }
+  .picker-search .form-control {
+    height: 44px;
+    font-size: 1rem;
+  }
+  .picker-products {
+    border-radius: 12px;
+  }
+  .picker-table .picker-row td {
+    padding-top: 0.6rem;
+    padding-bottom: 0.6rem;
+  }
+  .picker-table .picker-row .fw-bold {
+    line-height: 1.25;
+    font-size: 0.9rem;
   }
   .picker-columns {
     flex-direction: column;

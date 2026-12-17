@@ -1,327 +1,142 @@
 <template>
-  <header
-    class="header"
-    :class="{
-      'header-scrolled': isScrolled,
-      'mobile-menu-open': isMobileMenuOpen,
-    }"
-  >
-    <nav class="nav container">
-      <NuxtLink to="/" class="logo d-flex align-items-center gap-2">
-        <span class="logo-text">{{ settings.site_name || "MyShop" }}</span>
+  <header class="hdr" :class="{ 'is-scrolled': isScrolled }">
+    <nav class="hdr-bar container" aria-label="Основная навигация">
+      <NuxtLink to="/" class="hdr-logo" aria-label="На главную">
+        <img v-if="settings.site_logo" :src="settings.site_logo" alt="" class="hdr-logo-img" />
+        <span class="hdr-logo-text">{{ settings.site_name || "MyShop" }}</span>
       </NuxtLink>
 
-      
-      <ul class="menu d-none d-lg-flex">
-        <li>
-          <NuxtLink to="/" active-class="active">Главная</NuxtLink>
-        </li>
-        <li>
-          <NuxtLink to="/blog" active-class="active">Блог</NuxtLink>
-        </li>
-        <li>
-          <NuxtLink to="/about" active-class="active">О нас</NuxtLink>
-        </li>
-        <li>
-          <NuxtLink to="/contacts" active-class="active">Контакты</NuxtLink>
-        </li>
-        <li>
-          <NuxtLink to="/order-tracking" active-class="active"
-            >Где мой заказ?</NuxtLink
-          >
-        </li>
-        <li v-if="isAuth">
-          <NuxtLink to="/tsd" active-class="active" title="Сканировать товар">
-            <i class="bi bi-upc-scan"></i>
-          </NuxtLink>
-        </li>
-        <li>
-          <NuxtLink
-            to="/wishlist"
-            active-class="active"
-            class="position-relative"
-          >
-            <i class="bi bi-heart"></i>
-            <span
-              v-if="wishlist.items.value.length > 0"
-              class="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-danger"
-              style="font-size: 0.75rem"
-              >{{ wishlist.items.value.length }}</span
-            >
-          </NuxtLink>
-        </li>
-        <li>
-          <NuxtLink to="/cart" active-class="active" class="position-relative">
-            <i class="bi bi-cart"></i>
-            <div
-              v-if="cartCount > 0"
-              class="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-danger cart-badge"
-              :class="{ 'badge-bounce': isBadgeAnimating }"
-            >
-              {{ cartCount }}
-            </div>
-          </NuxtLink>
-        </li>
-
-        <li v-if="isAuth">
-          <div class="dropdown">
-            <button
-              class="btn-profile dropdown-toggle"
-              type="button"
-              data-bs-toggle="dropdown"
-              aria-expanded="false"
-            >
-              <i class="bi bi-person-circle"></i>
-              {{ authStore.user?.name || "Профиль" }}
-            </button>
-            <ul class="dropdown-menu dropdown-menu-end shadow-lg border-0">
-              <li>
-                <NuxtLink class="dropdown-item text-dark" to="/profile">
-                  <i class="bi bi-person me-2"></i>Профиль
-                </NuxtLink>
-              </li>
-              <li>
-                <NuxtLink class="dropdown-item text-dark" to="/profile/orders">
-                  <i class="bi bi-bag-check me-2"></i>Мои заказы
-                </NuxtLink>
-              </li>
-              <li v-if="authStore.isPurchaser || authStore.isAdmin">
-                <NuxtLink
-                  class="dropdown-item text-primary py-2"
-                  to="/purchaser"
-                >
-                  <i class="bi bi-briefcase-fill me-2"></i>Панель Закупщика
-                </NuxtLink>
-              </li>
-              <li v-if="authStore.isCashier || authStore.isAdmin">
-                <NuxtLink class="dropdown-item text-info py-2" to="/cashier">
-                  <i class="bi bi-wallet2 me-2"></i>Рабочее место Кассира
-                </NuxtLink>
-              </li>
-              <li v-if="authStore.hasPermission('labels.print_weighted')">
-                <NuxtLink class="dropdown-item text-success py-2" to="/admin/print-labels">
-                  <i class="bi bi-upc-scan me-2"></i>Весовые этикетки
-                </NuxtLink>
-              </li>
-              <li v-if="authStore.isManager">
-                <NuxtLink
-                  class="dropdown-item text-primary py-2"
-                  to="/admin/orders"
-                >
-                  <i class="bi bi-person-badge me-2"></i>Панель Менеджера
-                </NuxtLink>
-              </li>
-              <li v-if="authStore.isAdmin">
-                <NuxtLink
-                  class="dropdown-item text-primary fw-bold py-2"
-                  to="/admin"
-                >
-                  <i class="bi bi-shield-lock-fill me-2"></i>Админ-панель
-                </NuxtLink>
-              </li>
-              <li><hr class="dropdown-divider" /></li>
-              <li>
-                <button class="dropdown-item text-danger" @click="handleLogout">
-                  <i class="bi bi-box-arrow-right me-2"></i>Выйти
-                </button>
-              </li>
-            </ul>
-          </div>
-        </li>
-
-        <li v-else>
-          <NuxtLink to="/auth/login" class="btn-login">
-            Войти <i class="bi bi-arrow-right-short"></i>
+      <!-- Десктопное меню -->
+      <ul class="hdr-menu d-none d-lg-flex">
+        <li v-for="item in mainLinks" :key="item.to">
+          <NuxtLink :to="item.to" class="hdr-link" active-class="is-active" exact-active-class="is-active">
+            {{ item.label }}
           </NuxtLink>
         </li>
       </ul>
 
-      
-      <div class="d-flex align-items-center gap-2 d-lg-none">
-        <!-- Корзина, скан ("+") и гамбургер переехали в BottomNav.vue (вкладка
-             "Ещё" открывает этот же isMobileMenuOpen) — здесь оставлен только
-             быстрый доступ к избранному, у которого нет своей вкладки внизу. -->
-        <NuxtLink to="/wishlist" class="mobile-icon-btn position-relative">
-          <i class="bi bi-heart fs-5"></i>
-          <span v-if="wishlist.items.value.length > 0" class="mobile-badge">{{ wishlist.items.value.length }}</span>
+      <div class="hdr-actions">
+        <NuxtLink v-if="isAuth" to="/tsd" class="hdr-icon d-none d-lg-grid" title="Сканировать товар" aria-label="Сканировать товар">
+          <i class="bi bi-upc-scan"></i>
+        </NuxtLink>
+
+        <NuxtLink to="/wishlist" class="hdr-icon" title="Избранное" aria-label="Избранное">
+          <i class="bi bi-heart"></i>
+          <span v-if="wishlistCount > 0" class="hdr-badge">{{ wishlistCount }}</span>
+        </NuxtLink>
+
+        <NuxtLink to="/cart" class="hdr-icon d-none d-lg-grid" title="Корзина" aria-label="Корзина">
+          <i class="bi bi-cart3"></i>
+          <span v-if="cartCount > 0" class="hdr-badge" :class="{ 'is-bounce': isBadgeAnimating }">{{ cartCount }}</span>
+        </NuxtLink>
+
+        <!-- Профиль (десктоп) -->
+        <div v-if="isAuth" ref="menuRef" class="hdr-user d-none d-lg-block">
+          <button
+            type="button"
+            class="hdr-user-btn"
+            :aria-expanded="isUserMenuOpen"
+            aria-haspopup="menu"
+            @click="isUserMenuOpen = !isUserMenuOpen"
+          >
+            <span class="hdr-avatar">
+              <img v-if="avatarSrc" :src="avatarSrc" alt="" />
+              <template v-else>{{ initials }}</template>
+            </span>
+            <span class="hdr-user-name">{{ authStore.user?.name || "Профиль" }}</span>
+            <i class="bi bi-chevron-down hdr-chevron" :class="{ 'is-open': isUserMenuOpen }"></i>
+          </button>
+
+          <transition name="hdr-pop">
+            <div v-if="isUserMenuOpen" class="hdr-dropdown" role="menu">
+              <div class="hdr-dropdown-head">
+                <div class="fw-bold text-truncate">{{ authStore.user?.name }}</div>
+                <div class="small text-muted text-truncate">{{ authStore.user?.phone || authStore.user?.email }}</div>
+              </div>
+              <NuxtLink
+                v-for="item in userLinks"
+                :key="item.to"
+                :to="item.to"
+                class="hdr-dropdown-item"
+                :class="item.tone"
+                role="menuitem"
+                @click="isUserMenuOpen = false"
+              >
+                <i class="bi" :class="item.icon"></i>{{ item.label }}
+              </NuxtLink>
+              <button type="button" class="hdr-dropdown-item is-danger" role="menuitem" @click="handleLogout">
+                <i class="bi bi-box-arrow-right"></i>Выйти
+              </button>
+            </div>
+          </transition>
+        </div>
+
+        <NuxtLink v-else-if="mounted" to="/auth/login" class="hdr-login d-none d-lg-inline-flex">
+          Войти<i class="bi bi-arrow-right-short"></i>
         </NuxtLink>
       </div>
 
-      <!-- Меню вынесено из <header>: у .header-scrolled есть backdrop-filter,
-           а он делает шапку контейнером для position: fixed — меню
-           обрезалось по высоте шапки после прокрутки страницы. -->
+      <!-- Боковое меню (телефон). Вынесено в #teleports: у шапки при прокрутке
+           включается backdrop-filter, а он ломает position: fixed у потомков. -->
       <Teleport to="#teleports">
-      <transition name="fade">
-        <div
-          v-if="isMobileMenuOpen"
-          class="mobile-menu-overlay"
-          @click="isMobileMenuOpen = false"
-        ></div>
-      </transition>
+        <transition name="hdr-fade">
+          <div v-if="isMobileMenuOpen" class="hdr-overlay" @click="isMobileMenuOpen = false"></div>
+        </transition>
 
-      
-      <aside class="mobile-sidebar" :class="{ open: isMobileMenuOpen }">
-        <div class="mobile-sidebar-header">
-          <NuxtLink
-            to="/"
-            class="logo d-flex align-items-center gap-2"
-            @click="isMobileMenuOpen = false"
-          >
-            <img
-              v-if="settings.site_logo"
-              :src="settings.site_logo"
-              alt="Logo"
-              class="logo-img"
-            />
-            <span class="logo-text">{{ settings.site_name || "MyShop" }}</span>
-          </NuxtLink>
-          <button
-            class="btn-close btn-close-white"
-            @click="isMobileMenuOpen = false"
-          ></button>
-        </div>
+        <aside class="hdr-drawer" :class="{ open: isMobileMenuOpen }" aria-label="Меню">
+          <div class="hdr-drawer-head">
+            <NuxtLink to="/" class="hdr-logo" @click="isMobileMenuOpen = false">
+              <img v-if="settings.site_logo" :src="settings.site_logo" alt="" class="hdr-logo-img" />
+              <span class="hdr-logo-text">{{ settings.site_name || "MyShop" }}</span>
+            </NuxtLink>
+            <button type="button" class="hdr-close" aria-label="Закрыть меню" @click="isMobileMenuOpen = false">
+              <i class="bi bi-x-lg"></i>
+            </button>
+          </div>
 
-        <div class="mobile-sidebar-body">
-          <ul class="mobile-nav-list">
-            <li>
-              <NuxtLink to="/" @click="isMobileMenuOpen = false">
-                <i class="bi bi-house me-3"></i>Главная
-              </NuxtLink>
-            </li>
-            <li>
-              <NuxtLink to="/catalog" @click="isMobileMenuOpen = false">
-                <i class="bi bi-grid me-3"></i>Каталог
-              </NuxtLink>
-            </li>
-            <li>
-              <NuxtLink to="/wishlist" @click="isMobileMenuOpen = false">
-                <i class="bi bi-heart me-3"></i>Избранное
-              </NuxtLink>
-            </li>
-            <li>
-              <NuxtLink to="/cart" @click="isMobileMenuOpen = false">
-                <i class="bi bi-cart me-3"></i>Корзина
-              </NuxtLink>
-            </li>
-            <hr class="opacity-10" />
-            <li>
-              <NuxtLink to="/blog" @click="isMobileMenuOpen = false">
-                <i class="bi bi-journal-text me-3"></i>Блог
-              </NuxtLink>
-            </li>
-            <li>
-              <NuxtLink to="/order-tracking" @click="isMobileMenuOpen = false">
-                <i class="bi bi-truck me-3"></i>Отследить заказ
-              </NuxtLink>
-            </li>
-            <li>
-              <NuxtLink to="/about" @click="isMobileMenuOpen = false">
-                <i class="bi bi-info-circle me-3"></i>О нас
-              </NuxtLink>
-            </li>
-            <li>
-              <NuxtLink to="/contacts" @click="isMobileMenuOpen = false">
-                <i class="bi bi-telephone me-3"></i>Контакты
-              </NuxtLink>
-            </li>
-          </ul>
-          
-          <ul
-            v-if="isAuth"
-            class="mobile-nav-list border-top pt-3 border-secondary border-opacity-25"
-          >
-              <li class="mb-3 px-2">
-                <div class="d-flex align-items-center text-white-50 small">
-                  <i class="bi bi-person-circle fs-4 me-2"></i>
-                  <div>
-                    <div class="text-white fw-bold">
-                      {{ authStore.user?.name }}
-                    </div>
-                    <div>{{ authStore.user?.email }}</div>
-                  </div>
-                </div>
-              </li>
-              <li>
-                <NuxtLink to="/profile" @click="isMobileMenuOpen = false">
-                  <i class="bi bi-person-gear me-3"></i>Профиль
+          <div class="hdr-drawer-body">
+            <div v-if="isAuth" class="hdr-me">
+              <span class="hdr-avatar hdr-avatar--lg">
+                <img v-if="avatarSrc" :src="avatarSrc" alt="" />
+                <template v-else>{{ initials }}</template>
+              </span>
+              <div class="min-w-0">
+                <div class="fw-bold text-white text-truncate">{{ authStore.user?.name }}</div>
+                <div class="small text-white-50 text-truncate">{{ authStore.user?.phone || authStore.user?.email }}</div>
+              </div>
+            </div>
+
+            <ul class="hdr-list">
+              <li v-for="item in drawerLinks" :key="item.to">
+                <NuxtLink :to="item.to" class="hdr-list-link" @click="isMobileMenuOpen = false">
+                  <i class="bi" :class="item.icon"></i>{{ item.label }}
                 </NuxtLink>
               </li>
-              <li>
-                <NuxtLink
-                  to="/profile/orders"
-                  @click="isMobileMenuOpen = false"
-                >
-                  <i class="bi bi-bag-check me-3"></i>Мои заказы
-                </NuxtLink>
-              </li>
-              <li v-if="authStore.isPurchaser || authStore.isAdmin">
-                <NuxtLink
-                  to="/purchaser"
-                  @click="isMobileMenuOpen = false"
-                  class="text-primary"
-                >
-                  <i class="bi bi-briefcase me-3"></i>Панель Закупщика
-                </NuxtLink>
-              </li>
-              <li v-if="authStore.isCashier || authStore.isAdmin">
-                <NuxtLink
-                  to="/cashier"
-                  @click="isMobileMenuOpen = false"
-                  class="text-info"
-                >
-                  <i class="bi bi-wallet2 me-3"></i>Рабочее место Кассира
-                </NuxtLink>
-              </li>
-              <li v-if="authStore.hasPermission('labels.print_weighted')">
-                <NuxtLink
-                  to="/admin/print-labels"
-                  @click="isMobileMenuOpen = false"
-                  class="text-success"
-                >
-                  <i class="bi bi-upc-scan me-3"></i>Весовые этикетки
-                </NuxtLink>
-              </li>
-              <li v-if="authStore.isManager">
-                <NuxtLink
-                  to="/admin/orders"
-                  @click="isMobileMenuOpen = false"
-                  class="text-primary"
-                >
-                  <i class="bi bi-person-badge me-3"></i>Панель Менеджера
-                </NuxtLink>
-              </li>
-              <li v-if="authStore.isAdmin">
-                <NuxtLink
-                  to="/admin"
-                  @click="isMobileMenuOpen = false"
-                  class="text-info fw-bold"
-                >
-                  <i class="bi bi-speedometer2 me-3"></i>Админ-панель
-                </NuxtLink>
-              </li>
-              <li>
-                <button
-                  class="btn btn-link w-100 text-start text-danger text-decoration-none p-3 rounded-3 d-flex align-items-center"
-                  @click="handleLogoutMobil"
-                  style="background: rgba(220, 53, 69, 0.1)"
-                >
-                  <i class="bi bi-box-arrow-right me-3"></i>Выйти
-                </button>
-              </li>
-          </ul>
-        </div>
-        <!-- Вход вне прокручиваемого списка: всегда виден внизу экрана,
-             даже когда пункты меню не помещаются -->
-        <div v-if="!isAuth" class="mobile-sidebar-footer">
-          <NuxtLink
-            to="/auth/login"
-            @click="isMobileMenuOpen = false"
-            class="mobile-auth-btn"
-          >
-            <i class="bi bi-box-arrow-in-right me-2"></i>Войти / Регистрация
-          </NuxtLink>
-        </div>
-      </aside>
+            </ul>
+
+            <template v-if="isAuth">
+              <div class="hdr-list-title">Аккаунт</div>
+              <ul class="hdr-list">
+                <li v-for="item in userLinks" :key="item.to">
+                  <NuxtLink :to="item.to" class="hdr-list-link" :class="item.tone" @click="isMobileMenuOpen = false">
+                    <i class="bi" :class="item.icon"></i>{{ item.label }}
+                  </NuxtLink>
+                </li>
+                <li>
+                  <button type="button" class="hdr-list-link is-danger" @click="handleLogoutMobile">
+                    <i class="bi bi-box-arrow-right"></i>Выйти
+                  </button>
+                </li>
+              </ul>
+            </template>
+          </div>
+
+          <div v-if="!isAuth" class="hdr-drawer-foot">
+            <NuxtLink to="/auth/login" class="hdr-login hdr-login--block" @click="isMobileMenuOpen = false">
+              <i class="bi bi-box-arrow-in-right"></i>Войти / Регистрация
+            </NuxtLink>
+          </div>
+        </aside>
       </Teleport>
     </nav>
   </header>
@@ -330,40 +145,89 @@
 <script setup>
 const authStore = useAuthStore();
 const cartStore = useCartStore();
-// Сервер рендерит гостевую шапку, а вход и корзина лежат в localStorage:
-// показываем их только после монтирования, иначе гидратация расходится
-const mounted = ref(false);
-onMounted(() => { mounted.value = true; });
-const isAuth = computed(() => mounted.value && authStore.isAuthenticated);
-const cartCount = computed(() => (mounted.value ? cartStore.itemsCount : 0));
 const { logout } = useAuth();
 const { getCart } = useCart();
 const wishlist = useWishlist();
 const { fetchPublicSettings, settings: rawSettings } = useSettings();
-// Настройки сайта (название, логотип) на клиенте идут из кеша localStorage — на сервере их нет
-const settings = computed(() => (mounted.value ? rawSettings.value : {}));
-
-const isBadgeAnimating = ref(false);
-const isScrolled = ref(false);
 const { isOpen: isMobileMenuOpen } = useMobileMenu();
 
+// Сервер рендерит гостевую шапку, а вход и корзина лежат в localStorage:
+// показываем их только после монтирования, иначе гидратация расходится
+const mounted = ref(false);
+const isAuth = computed(() => mounted.value && authStore.isAuthenticated);
+const cartCount = computed(() => (mounted.value ? cartStore.itemsCount : 0));
+const wishlistCount = computed(() => (mounted.value ? wishlist.items.value.length : 0));
+// Настройки сайта (название, логотип) на клиенте идут из кеша localStorage
+const settings = computed(() => (mounted.value ? rawSettings.value : {}));
+
+const isScrolled = ref(false);
+const isBadgeAnimating = ref(false);
+const isUserMenuOpen = ref(false);
+const menuRef = ref(null);
+
+const mainLinks = [
+  { to: "/", label: "Главная" },
+  { to: "/catalog", label: "Каталог" },
+  { to: "/blog", label: "Блог" },
+  { to: "/about", label: "О нас" },
+  { to: "/contacts", label: "Контакты" },
+];
+
+// Пункты бокового меню: основные страницы + корзина
+const drawerLinks = [
+  { to: "/", label: "Главная", icon: "bi-house" },
+  { to: "/catalog", label: "Каталог", icon: "bi-grid" },
+  { to: "/wishlist", label: "Избранное", icon: "bi-heart" },
+  { to: "/cart", label: "Корзина", icon: "bi-cart3" },
+  { to: "/blog", label: "Блог", icon: "bi-journal-text" },
+  { to: "/about", label: "О нас", icon: "bi-info-circle" },
+  { to: "/contacts", label: "Контакты", icon: "bi-telephone" },
+];
+
+// Меню аккаунта: общее для выпадающего списка и бокового меню, роли — по правам
+const userLinks = computed(() => {
+  const list = [
+    { to: "/profile", label: "Профиль", icon: "bi-person" },
+    { to: "/profile/orders", label: "Мои заказы", icon: "bi-bag-check" },
+  ];
+  if (authStore.isPurchaser || authStore.isAdmin) {
+    list.push({ to: "/purchaser", label: "Панель закупщика", icon: "bi-briefcase", tone: "is-blue" });
+  }
+  if (authStore.isCashier || authStore.isAdmin) {
+    list.push({ to: "/cashier", label: "Рабочее место кассира", icon: "bi-wallet2", tone: "is-sky" });
+  }
+  if (authStore.hasPermission("labels.print_weighted")) {
+    list.push({ to: "/admin/print-labels", label: "Весовые этикетки", icon: "bi-upc-scan", tone: "is-green" });
+  }
+  if (authStore.isManager) {
+    list.push({ to: "/admin/orders", label: "Панель менеджера", icon: "bi-person-badge", tone: "is-blue" });
+  }
+  if (authStore.isAdmin) {
+    list.push({ to: "/admin", label: "Админ-панель", icon: "bi-shield-lock", tone: "is-blue is-bold" });
+  }
+  return list;
+});
+
+const initials = computed(() => {
+  const name = (authStore.user?.name || "").trim();
+  return name ? name.slice(0, 1).toUpperCase() : "?";
+});
+const avatarSrc = computed(() => authStore.user?.avatar_url || "");
 
 const handleScroll = () => {
   isScrolled.value = window.scrollY > 20;
 };
-
-onMounted(() => {
-  fetchPublicSettings();
-  window.addEventListener("scroll", handleScroll);
-  if (authStore.isAuthenticated) {
-    loadCart();
-    wishlist.fetchWishlist();
+const closeOnOutside = (e) => {
+  if (isUserMenuOpen.value && menuRef.value && !menuRef.value.contains(e.target)) {
+    isUserMenuOpen.value = false;
   }
-});
-
-onUnmounted(() => {
-  window.removeEventListener("scroll", handleScroll);
-});
+};
+const closeOnEsc = (e) => {
+  if (e.key === "Escape") {
+    isUserMenuOpen.value = false;
+    isMobileMenuOpen.value = false;
+  }
+};
 
 const loadCart = async () => {
   try {
@@ -373,318 +237,478 @@ const loadCart = async () => {
   }
 };
 
-watch(
-  () => authStore.isAuthenticated,
-  (isAuth) => {
-    if (isAuth) loadCart();
-    else cartStore.clearCart();
+onMounted(() => {
+  mounted.value = true;
+  fetchPublicSettings();
+  window.addEventListener("scroll", handleScroll, { passive: true });
+  document.addEventListener("click", closeOnOutside);
+  window.addEventListener("keydown", closeOnEsc);
+  if (authStore.isAuthenticated) {
+    loadCart();
+    wishlist.fetchWishlist();
   }
-);
+});
+onUnmounted(() => {
+  window.removeEventListener("scroll", handleScroll);
+  document.removeEventListener("click", closeOnOutside);
+  window.removeEventListener("keydown", closeOnEsc);
+});
 
 watch(
+  () => authStore.isAuthenticated,
+  (value) => {
+    if (value) loadCart();
+    else cartStore.clearCart();
+  },
+);
+watch(
   () => cartStore.itemsCount,
-  (newCount, oldCount) => {
-    if (newCount !== oldCount) {
+  (now, before) => {
+    if (now !== before) {
       isBadgeAnimating.value = true;
       setTimeout(() => (isBadgeAnimating.value = false), 300);
     }
-  }
+  },
 );
+// Переход на другую страницу закрывает выпадающее меню
+const route = useRoute();
+watch(() => route.fullPath, () => {
+  isUserMenuOpen.value = false;
+});
 
 const handleLogout = async () => {
+  isUserMenuOpen.value = false;
   await logout();
 };
-
-const handleLogoutMobil = async () => {
+const handleLogoutMobile = async () => {
   isMobileMenuOpen.value = false;
   await logout();
 };
 </script>
 
 <style scoped>
-.header {
+.hdr {
   position: fixed;
-  top: 0;
-  left: 0;
-  width: 100%;
+  inset: 0 0 auto 0;
   z-index: 1000;
-  /* env(safe-area-inset-*) — установленное PWA на iOS рисует страницу под
-     статус-баром (black-translucent), в браузере inset = 0 */
-  padding: calc(0.75rem + env(safe-area-inset-top, 0px)) env(safe-area-inset-right, 0px) 0.75rem env(safe-area-inset-left, 0px);
-  transition: 0.4s cubic-bezier(0.165, 0.84, 0.44, 1); transition-property: background-color, border-color, box-shadow, color, opacity, transform;
+  padding: calc(0.6rem + env(safe-area-inset-top, 0px)) env(safe-area-inset-right, 0px) 0.6rem
+    env(safe-area-inset-left, 0px);
   background: #0f172a;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  transition: background-color 0.3s, box-shadow 0.3s;
 }
-
 @media (min-width: 992px) {
-  .header {
-    padding-top: calc(1.25rem + env(safe-area-inset-top, 0px));
-    padding-bottom: 1.25rem;
+  .hdr {
+    padding-top: calc(0.9rem + env(safe-area-inset-top, 0px));
+    padding-bottom: 0.9rem;
   }
 }
-
-.header-scrolled {
-  padding-top: calc(0.75rem + env(safe-area-inset-top, 0px));
-  padding-bottom: 0.75rem;
-  background: rgba(15, 23, 42, 0.85);
+.hdr.is-scrolled {
+  background: rgba(15, 23, 42, 0.88);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
-  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.15);
-  border-bottom-color: rgba(255, 255, 255, 0.1);
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.18);
 }
 
-.nav {
+.hdr-bar {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  gap: 1.5rem;
   padding-left: 1rem;
   padding-right: 1rem;
 }
 @media (min-width: 992px) {
-  .nav {
+  .hdr-bar {
     padding-left: 0;
     padding-right: 0;
   }
 }
 
-.logo {
+/* Логотип */
+.hdr-logo {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
   min-height: 44px;
-  color: #ffffff;
-  font-size: 1.25rem;
-  font-weight: 800;
+  color: #fff;
   text-decoration: none;
-  letter-spacing: -0.5px;
+  font-size: 1.3rem;
+  font-weight: 800;
+  letter-spacing: -0.4px;
   white-space: nowrap;
 }
-@media (min-width: 992px) {
-  .logo { font-size: 1.5rem; }
+.hdr-logo-img {
+  height: 36px;
+  width: auto;
+  object-fit: contain;
 }
 
-.logo-accent {
-  color: #38bdf8;
-}
-
-.menu {
-  display: flex;
+/* Меню */
+.hdr-menu {
+  flex: 1;
+  justify-content: center;
   align-items: center;
-  gap: 2.5rem;
+  gap: 0.25rem;
   list-style: none;
   margin: 0;
   padding: 0;
 }
-
-.menu a {
-  color: rgba(255, 255, 255, 0.75);
+.hdr-link {
+  position: relative;
+  display: inline-block;
+  padding: 0.55rem 0.9rem;
+  border-radius: 999px;
+  color: rgba(255, 255, 255, 0.72);
   text-decoration: none;
   font-weight: 500;
-  font-size: 1rem;
-  transition: 0.3s ease; transition-property: background-color, border-color, box-shadow, color, opacity, transform;
+  font-size: 0.95rem;
+  transition: color 0.2s, background-color 0.2s;
+}
+.hdr-link:hover {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.07);
+}
+.hdr-link.is-active {
+  color: #38bdf8;
+  background: rgba(56, 189, 248, 0.12);
 }
 
-.menu a:hover {
-  color: #ffffff;
-}
-
-.active {
-  color: #38bdf8 !important;
-}
-
-
-.btn-profile {
-  background: rgba(255, 255, 255, 0.1);
-  border: 1px solid rgba(255, 255, 255, 0.05);
-  color: white;
-  padding: 0.5rem 1rem;
-  border-radius: 50px;
-  font-size: 0.875rem;
-  font-weight: 500;
-  transition: 0.3s ease; transition-property: background, background-color, border-color, box-shadow, color, opacity, transform;
+/* Правая часть */
+.hdr-actions {
   display: flex;
   align-items: center;
-  gap: 0.5rem;
+  gap: 0.35rem;
+  margin-left: auto;
 }
-
-.btn-profile:hover {
-  background: rgba(255, 255, 255, 0.15);
-}
-
-.btn-login {
-  background: #38bdf8;
-  color: #0f172a !important;
-  padding: 0.6rem 1.5rem;
-  border-radius: 50px;
-  font-weight: 600;
-  box-shadow: 0 4px 15px rgba(56, 189, 248, 0.3);
-}
-
-.btn-login:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 6px 20px rgba(56, 189, 248, 0.4);
-}
-
-
-.mobile-icon-btn {
-  color: #ffffff;
-  text-decoration: none;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+.hdr-icon {
+  position: relative;
+  display: grid;
+  place-items: center;
   width: 44px;
   height: 44px;
+  border-radius: 50%;
+  color: rgba(255, 255, 255, 0.85);
+  text-decoration: none;
+  font-size: 1.2rem;
+  transition: background-color 0.2s, color 0.2s;
 }
-.mobile-badge {
+.hdr-icon:hover,
+.hdr-icon.router-link-active {
+  background: rgba(255, 255, 255, 0.1);
+  color: #fff;
+}
+.hdr-badge {
   position: absolute;
-  top: -2px;
-  right: -4px;
+  top: 2px;
+  right: 0;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
   background: #ef4444;
-  color: white;
-  font-size: 0.75rem;
+  color: #fff;
+  font-size: 0.7rem;
   font-weight: 700;
-  min-width: 16px;
-  height: 16px;
-  border-radius: 8px;
+  line-height: 18px;
+  text-align: center;
+  border: 2px solid #0f172a;
+  box-sizing: content-box;
+}
+.hdr-badge.is-bounce {
+  animation: hdr-bounce 0.3s ease;
+}
+@keyframes hdr-bounce {
+  50% {
+    transform: scale(1.35);
+  }
+}
+
+/* Профиль */
+.hdr-user {
+  position: relative;
+  margin-left: 0.35rem;
+}
+.hdr-user-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-height: 44px;
+  padding: 0.25rem 0.8rem 0.25rem 0.3rem;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.07);
+  color: #fff;
+  font-size: 0.9rem;
+  font-weight: 500;
+  transition: background-color 0.2s;
+}
+.hdr-user-btn:hover {
+  background: rgba(255, 255, 255, 0.13);
+}
+.hdr-user-name {
+  max-width: 130px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hdr-chevron {
+  font-size: 0.7rem;
+  opacity: 0.7;
+  transition: transform 0.2s;
+}
+.hdr-chevron.is-open {
+  transform: rotate(180deg);
+}
+.hdr-avatar {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  overflow: hidden;
+  background: linear-gradient(135deg, #38bdf8, #2563eb);
+  color: #fff;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+.hdr-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.hdr-avatar--lg {
+  width: 48px;
+  height: 48px;
+  font-size: 1.2rem;
+}
+
+.hdr-dropdown {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 10px);
+  min-width: 260px;
+  padding: 6px;
+  border-radius: 16px;
+  background: #fff;
+  box-shadow: 0 18px 50px rgba(2, 6, 23, 0.3);
+  z-index: 1100;
+}
+.hdr-dropdown-head {
+  padding: 10px 12px 12px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid #e2e8f0;
+  color: #0f172a;
+}
+.hdr-dropdown-item {
   display: flex;
   align-items: center;
-  justify-content: center;
-  padding: 0 3px;
+  gap: 10px;
+  width: 100%;
+  min-height: 42px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: #0f172a;
+  font-size: 0.92rem;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+.hdr-dropdown-item:hover {
+  background: #f1f5f9;
+}
+.hdr-dropdown-item .bi {
+  width: 18px;
+  text-align: center;
+  opacity: 0.85;
+}
+.hdr-dropdown-item.is-blue {
+  color: #2563eb;
+}
+.hdr-dropdown-item.is-sky {
+  color: #0369a1;
+}
+.hdr-dropdown-item.is-green {
+  color: #15803d;
+}
+.hdr-dropdown-item.is-bold {
+  font-weight: 700;
+}
+.hdr-dropdown-item.is-danger {
+  color: #dc2626;
+  margin-top: 4px;
+  border-top: 1px solid #e2e8f0;
+  border-radius: 0 0 10px 10px;
 }
 
+.hdr-pop-enter-active,
+.hdr-pop-leave-active {
+  transition: opacity 0.15s, transform 0.15s;
+}
+.hdr-pop-enter-from,
+.hdr-pop-leave-to {
+  opacity: 0;
+  transform: translateY(-6px);
+}
 
-.mobile-sidebar {
+/* Кнопка входа */
+.hdr-login {
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 1.4rem;
+  border-radius: 999px;
+  background: #38bdf8;
+  color: #0f172a;
+  font-weight: 700;
+  text-decoration: none;
+  box-shadow: 0 4px 15px rgba(56, 189, 248, 0.3);
+  transition: transform 0.2s, background-color 0.2s;
+}
+.hdr-login:hover {
+  background: #0ea5e9;
+  color: #0f172a;
+  transform: translateY(-1px);
+}
+.hdr-login--block {
+  display: flex;
+  width: 100%;
+}
+
+/* Боковое меню */
+.hdr-overlay {
   position: fixed;
-  /* top+bottom вместо height: 100vh — на мобильных браузерах 100vh выше
-     видимой области, и низ меню уходил под панель браузера */
+  inset: 0;
+  background: rgba(2, 6, 23, 0.75);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  z-index: 1500;
+}
+.hdr-fade-enter-active,
+.hdr-fade-leave-active {
+  transition: opacity 0.3s;
+}
+.hdr-fade-enter-from,
+.hdr-fade-leave-to {
+  opacity: 0;
+}
+.hdr-drawer {
+  position: fixed;
   top: 0;
   bottom: 0;
-  right: -300px;
-  width: 300px;
-  background: #0f172a;
-  z-index: 2000;
-  transition: transform 0.5s cubic-bezier(0.32, 0.72, 0, 1);
+  right: -320px;
+  width: 320px;
+  max-width: 88vw;
   display: flex;
   flex-direction: column;
+  background: #0f172a;
+  z-index: 2000;
   box-shadow: -15px 0 35px rgba(0, 0, 0, 0.4);
-  /* Низ меню не должен уходить под системные кнопки: env() — браузер,
-     --safe-area-inset-bottom подставляет Capacitor в Android WebView */
+  transition: transform 0.4s cubic-bezier(0.32, 0.72, 0, 1);
   padding-bottom: max(env(safe-area-inset-bottom, 0px), var(--safe-area-inset-bottom, 0px));
 }
-
-.mobile-sidebar.open {
-  transform: translateX(-300px);
+.hdr-drawer.open {
+  transform: translateX(-100%);
 }
-
-.mobile-sidebar-header {
-  padding: calc(1.75rem + env(safe-area-inset-top, 0px)) 1.5rem 1.75rem;
+.hdr-drawer-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  background: rgba(255, 255, 255, 0.02);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+  padding: calc(1rem + env(safe-area-inset-top, 0px)) 1.25rem 1rem;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
 }
-
-.mobile-sidebar-body {
+.hdr-close {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+}
+.hdr-drawer-body {
   flex: 1;
-  padding: 1.5rem;
-  display: flex;
-  flex-direction: column;
-  overflow-y: auto;
-  gap: 2rem;
   min-height: 0;
-}
-
-.mobile-nav-list {
-  list-style: none;
-  padding: 0;
-  margin: 0;
+  overflow-y: auto;
+  padding: 1rem 1.25rem;
   display: flex;
   flex-direction: column;
-  gap: 0.5rem;
+  gap: 1rem;
 }
-
-.mobile-nav-list li a {
-  color: rgba(255, 255, 255, 0.9);
-  text-decoration: none;
-  font-size: 1.125rem;
-  font-weight: 600;
+.hdr-me {
   display: flex;
   align-items: center;
-  padding: 1rem 1.25rem;
+  gap: 0.8rem;
+  padding: 0.8rem;
   border-radius: 16px;
-  background: rgba(255, 255, 255, 0.04);
-  transition: 0.3s cubic-bezier(0.4, 0, 0.2, 1); transition-property: background, background-color, border-color, box-shadow, color, opacity, transform;
-  border: 1px solid rgba(255, 255, 255, 0.05);
+  background: rgba(255, 255, 255, 0.05);
 }
-
-.mobile-nav-list li a:hover, .mobile-nav-list li a.router-link-active {
-  background: linear-gradient(135deg, rgba(56, 189, 248, 0.2) 0%, rgba(14, 165, 233, 0.1) 100%);
+.min-w-0 {
+  min-width: 0;
+}
+.hdr-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+.hdr-list-title {
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.45);
+  margin-top: 0.25rem;
+}
+.hdr-list-link {
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+  width: 100%;
+  min-height: 48px;
+  padding: 0 1rem;
+  border: 1px solid transparent;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.04);
+  color: rgba(255, 255, 255, 0.92);
+  font-size: 1rem;
+  font-weight: 600;
+  text-align: left;
+  text-decoration: none;
+  transition: background-color 0.2s, border-color 0.2s, color 0.2s;
+}
+.hdr-list-link .bi {
+  font-size: 1.15rem;
+  width: 22px;
+  text-align: center;
+}
+.hdr-list-link:hover,
+.hdr-list-link.router-link-exact-active {
+  background: rgba(56, 189, 248, 0.14);
   border-color: rgba(56, 189, 248, 0.3);
   color: #38bdf8;
-  transform: translateX(5px);
 }
-
-.mobile-nav-list i {
-  font-size: 1.25rem;
+.hdr-list-link.is-blue {
+  color: #7dd3fc;
 }
-
-/* Свой стиль вместо btn-primary: общий стиль .mobile-nav-list li a перебивал
-   его фон, и тёмный текст сливался с тёмным меню. */
-.mobile-auth-btn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 1rem 1.25rem;
-  border-radius: 16px;
-  background: #38bdf8;
-  color: #0f172a;
-  font-size: 1.125rem;
-  font-weight: 700;
-  text-decoration: none;
-  white-space: nowrap;
+.hdr-list-link.is-sky {
+  color: #67e8f9;
 }
-
-.mobile-auth-btn:hover,
-.mobile-auth-btn.router-link-active {
-  background: #0ea5e9;
-  color: #0f172a;
+.hdr-list-link.is-green {
+  color: #86efac;
 }
-
-.mobile-auth-btn i {
-  font-size: 1.25rem;
+.hdr-list-link.is-danger {
+  color: #f87171;
+  background: rgba(239, 68, 68, 0.1);
 }
-
-.mobile-sidebar-footer {
+.hdr-drawer-foot {
   flex-shrink: 0;
-  margin-top: auto;
-  padding: 1rem 1.5rem;
-  border-top: 1px solid rgba(255, 255, 255, 0.05);
-  background: #0f172a;
-}
-
-.mobile-menu-overlay {
-  position: fixed;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100vh;
-  height: 100dvh;
-  background: rgba(2, 6, 23, 0.8);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-  z-index: 1500;
-}
-
-.fade-enter-active,
-.fade-leave-active {
-  transition: all 0.4s ease;
-}
-.fade-enter-from,
-.fade-leave-to {
-  opacity: 0;
-  backdrop-filter: blur(0);
-}
-.logo-img {
-  height: 40px;
-  width: auto;
-  object-fit: contain;
+  padding: 1rem 1.25rem;
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
 }
 </style>

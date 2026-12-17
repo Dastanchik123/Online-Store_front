@@ -46,6 +46,23 @@ const categories = computed(() => productsStore.categories);
 const isLoading = ref(false);
 const isRefreshing = ref(false);
 const isExportingPdf = ref(false);
+const isExportingExcel = ref(false);
+// Excel собирает сервер: передаём те же фильтры, что у списка на экране
+const exportExcel = async () => {
+  if (!products.value.data.length) {
+    uiStore.error("Нет товаров для отчёта");
+    return;
+  }
+  const { search, category_id, is_active } = filters.value;
+  isExportingExcel.value = true;
+  try {
+    await downloadProductsExcel({ search, category_id, is_active });
+  } catch (error) {
+    uiStore.error(error.message || "Ошибка при формировании отчёта");
+  } finally {
+    isExportingExcel.value = false;
+  }
+};
 // Отчёт формируется прямо в браузере из уже загруженных (с учётом фильтров)
 // товаров — раньше это генерил dompdf на бэке и падал по памяти на полном
 // каталоге (1000+ позиций), см. laravel.log.
@@ -549,10 +566,12 @@ onUnmounted(() => {
         </div>
         <div class="hdr-actions d-flex flex-wrap flex-xl-nowrap gap-2 ms-auto flex-shrink-0">
           <button
-            @click="downloadProductsExcel(filters.value)"
+            @click="exportExcel"
+            :disabled="isExportingExcel"
             class="btn btn-light rounded-pill fw-bold shadow-sm text-nowrap"
           >
-            <i class="bi bi-file-earmark-excel me-1 me-md-2 text-success"></i>
+            <span v-if="isExportingExcel" class="spinner-border spinner-border-sm me-1 me-md-2"></span>
+            <i v-else class="bi bi-file-earmark-excel me-1 me-md-2 text-success"></i>
             <span class="d-none d-sm-inline">Экспорт </span>excel
           </button>
           <button
@@ -622,7 +641,8 @@ onUnmounted(() => {
             </div>
             <div class="m-line m-meta">
               <span class="m-sub">
-                <span class="font-monospace">{{ product.sku || "—" }}</span>
+                <span class="font-monospace">Арт. {{ product.id }}</span>
+                · <span class="font-monospace">{{ product.sku || "—" }}</span>
                 · {{ product.category?.name || "—" }}
               </span>
               <span class="stock-badge py-0 px-2" :class="stockClass(product)" style="font-size: 0.75rem;">
@@ -714,6 +734,9 @@ onUnmounted(() => {
               <td class="py-1">
                 <div class="text-muted font-monospace fw-bold text-truncate" style="font-size: 0.75rem;" :title="product.sku">
                   {{ product.sku }}
+                </div>
+                <div class="text-primary font-monospace" style="font-size: 0.7rem;" title="Артикул для кассы (F2)">
+                  Арт. {{ product.id }}
                 </div>
               </td>
               <td class="py-1">

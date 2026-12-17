@@ -31,7 +31,7 @@ const can = (permission: string) => authStore.hasPermission(permission);
 // Всегда на виду: самое частое + уведомления со счётчиком
 const pinnedItems = computed<MenuItem[]>(() =>
   [
-    { to: "/admin", icon: "bi-speedometer2", label: "Дашборд", show: authStore.isAdmin },
+    { to: "/admin", icon: "bi-speedometer2", label: "Главная", show: authStore.isAdmin },
     { to: "/cashier", icon: "bi-wallet2", label: "Касса", show: can("cashier.access") },
     { to: "/admin/alerts", icon: "bi-bell", label: "Уведомления", show: can("alerts.manage") },
   ].filter((item) => item.show),
@@ -76,6 +76,7 @@ const menuGroups = computed<MenuGroup[]>(() =>
         { to: "/admin/purchases", icon: "bi-truck", label: "Закупки (Приём)", show: can("purchases.manage") },
         { to: "/admin/supplier-returns", icon: "bi-arrow-return-left", label: "Возврат поставщику", show: can("supplier_returns.manage") },
         { to: "/admin/inventory", icon: "bi-arrow-left-right", label: "Инвентаризация", show: can("inventory.manage") },
+        { to: "/admin/opening-balance", icon: "bi-box-arrow-in-down", label: "Начальные остатки", show: can("inventory.manage") },
         { to: "/admin/stock-documents", icon: "bi-file-earmark-text", label: "Оприходования и списания", show: can("inventory.manage") },
         { to: "/admin/suppliers", icon: "bi-people", label: "Поставщики", show: can("suppliers.manage") },
       ],
@@ -151,7 +152,7 @@ watch(
 );
 
 // Счётчик открытых алертов (возврат лишней оплаты, минус по остатку...)
-const openAlerts = ref(0);
+const openAlerts = useState<number>("openAlerts", () => 0);
 let alertsTimer: ReturnType<typeof setInterval> | null = null;
 const ALERTS_REFRESH_MS = 60_000;
 
@@ -537,11 +538,27 @@ onUnmounted(() => {
 }
 
 @media (max-width: 991px) {
+  /* Выезжающее меню — на всю высоту экрана, поверх шапки (раньше начиналось
+     под шапкой и низ уходил под системные кнопки Android) */
   .sidebar {
     position: fixed;
-    height: 100%;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    height: auto;
+    width: min(300px, 85vw);
+    padding-top: calc(20px + env(safe-area-inset-top, 0px));
+    padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px));
     transform: translateX(-100%);
     box-shadow: none;
+  }
+  .panel-link,
+  .accordion-head {
+    min-height: 44px;
+  }
+  /* Последняя карточка не прячется под системными кнопками телефона */
+  .content {
+    padding-bottom: env(safe-area-inset-bottom, 0px);
   }
   .sidebar.open {
     transform: translateX(0);

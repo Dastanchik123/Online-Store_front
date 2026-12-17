@@ -1,4 +1,5 @@
 import { Capacitor } from "@capacitor/core";
+import { runBackHandler } from "~/composables/useBackHandler";
 
 // Поведение нативного приложения (Android/iOS через Capacitor). В браузере и
 // Electron плагин ничего не делает.
@@ -48,6 +49,9 @@ export default defineNuxtPlugin((nuxtApp) => {
         modalClose.click();
         return;
       }
+
+      // Страница с шагами (вход: код → номер) обрабатывает «Назад» сама
+      if (runBackHandler()) return;
 
       const path = router.currentRoute.value.path;
       if (canGoBack && path !== "/") {

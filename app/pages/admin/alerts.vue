@@ -13,9 +13,9 @@ const ui = useUiStore();
 
 const loading = ref(true);
 const alerts = ref([]);
-const openCount = ref(0);
+// общий со счётчиком в меню
+const openCount = useState("openAlerts", () => 0);
 const showResolved = ref(false);
-const busyId = ref(null);
 
 const TYPE_LABELS = {
   debt_paid: { text: "Оплата долга", icon: "bi-cash-stack", cls: "text-success" },
@@ -28,19 +28,56 @@ const TYPE_LABELS = {
 const typeOf = (alert) =>
   TYPE_LABELS[alert.type] || { text: alert.type, icon: "bi-bell", cls: "text-secondary" };
 
-const fetchAlerts = async () => {
-  loading.value = true;
+// Отметки, ещё не подтверждённые сервером: фоновое обновление не должно
+// вернуть такое уведомление на экран
+const pending = new Set();
+
+// silent — обновить список незаметно: без крутилки и без сообщения об ошибке
+const fetchAlerts = async ({ silent = false } = {}) => {
+  if (!silent) loading.value = true;
+  const resolvedView = showResolved.value;
   try {
     const res = await apiFetch(
-      `/alerts?status=${showResolved.value ? "all" : "open"}&per_page=100`,
+      `/alerts?status=${resolvedView ? "all" : "open"}&per_page=100`,
     );
+    // пока ждали ответ, переключили фильтр или отметили ещё что-то
+    if (resolvedView !== showResolved.value || (silent && pending.size)) return;
     alerts.value = res.data || [];
     openCount.value = res.open_count ?? 0;
   } catch (e) {
-    ui.addToast("Не удалось загрузить уведомления", "error");
+    if (!silent) ui.addToast("Не удалось загрузить уведомления", "error");
   } finally {
-    loading.value = false;
+    if (!silent) loading.value = false;
   }
+};
+
+// Уведомление убирается с экрана сразу, запрос уходит фоном. Не получилось —
+// возвращаем на место и говорим об этом.
+const closeInBackground = async (alert, action, errorText) => {
+  if (pending.has(alert.id)) return;
+  pending.add(alert.id);
+  openCount.value = Math.max(0, openCount.value - 1);
+  if (showResolved.value) {
+    alerts.value = alerts.value.map((a) =>
+      a.id === alert.id ? { ...a, is_read: true } : a,
+    );
+  } else {
+    alerts.value = alerts.value.filter((a) => a.id !== alert.id);
+  }
+
+  try {
+    await apiFetch(`/alerts/${alert.id}/${action}`, { method: "POST" });
+    pending.delete(alert.id);
+  } catch (e) {
+    pending.delete(alert.id);
+    openCount.value += 1;
+    alerts.value = [...alerts.value.filter((a) => a.id !== alert.id), alert].sort(
+      (a, b) => new Date(b.created_at) - new Date(a.created_at) || b.id - a.id,
+    );
+    ui.addToast(e?.data?.message || errorText, "error");
+  }
+  // все отметки дошли — сверяемся с сервером (подтянуть следующие, кто закрыл)
+  if (!pending.size) fetchAlerts({ silent: true });
 };
 
 const refundCash = async (alert) => {
@@ -49,35 +86,16 @@ const refundCash = async (alert) => {
     `Подтвердите, что покупателю выдано ${alert.data?.amount} сом наличными из кассы. В бухгалтерии будет записан расход.`,
   );
   if (!confirmed) return;
-
-  busyId.value = alert.id;
-  try {
-    await apiFetch(`/alerts/${alert.id}/refund-cash`, { method: "POST" });
-    ui.addToast("Возврат оформлен", "success");
-    await fetchAlerts();
-  } catch (e) {
-    ui.addToast(e?.data?.message || "Не удалось оформить возврат", "error");
-  } finally {
-    busyId.value = null;
-  }
+  closeInBackground(alert, "refund-cash", "Не удалось оформить возврат");
 };
 
-const resolve = async (alert) => {
-  busyId.value = alert.id;
-  try {
-    await apiFetch(`/alerts/${alert.id}/resolve`, { method: "POST" });
-    await fetchAlerts();
-  } catch (e) {
-    ui.addToast(e?.data?.message || "Не удалось закрыть уведомление", "error");
-  } finally {
-    busyId.value = null;
-  }
-};
+const resolve = (alert) =>
+  closeInBackground(alert, "resolve", "Не удалось закрыть уведомление");
 
 const formatDate = (v) => (v ? new Date(v).toLocaleString("ru-RU") : "—");
 
-watch(showResolved, fetchAlerts);
-onMounted(fetchAlerts);
+watch(showResolved, () => fetchAlerts());
+onMounted(() => fetchAlerts());
 </script>
 
 <template>
@@ -108,7 +126,7 @@ onMounted(fetchAlerts);
       Открытых уведомлений нет
     </div>
 
-    <div v-else class="d-flex flex-column gap-3">
+    <TransitionGroup v-else name="alert-out" tag="div" class="d-flex flex-column gap-3 position-relative">
       <div
         v-for="alert in alerts"
         :key="alert.id"
@@ -139,7 +157,6 @@ onMounted(fetchAlerts);
             <button
               v-if="alert.type === 'payment_needs_refund'"
               class="btn btn-sm btn-danger rounded-pill px-3"
-              :disabled="busyId === alert.id"
               @click="refundCash(alert)"
             >
               <i class="bi bi-cash me-1"></i> Возврат выдан наличными
@@ -147,7 +164,6 @@ onMounted(fetchAlerts);
             <button
               v-else
               class="btn btn-sm btn-outline-secondary rounded-pill px-3"
-              :disabled="busyId === alert.id"
               @click="resolve(alert)"
             >
               <i class="bi bi-check2 me-1"></i> Отметить обработанным
@@ -155,6 +171,23 @@ onMounted(fetchAlerts);
           </div>
         </div>
       </div>
-    </div>
+    </TransitionGroup>
   </div>
 </template>
+
+<style scoped>
+/* Отмеченное уведомление тает, остальные плавно поднимаются на его место */
+.alert-out-move,
+.alert-out-leave-active {
+  transition: opacity 0.2s ease, transform 0.2s ease;
+}
+.alert-out-leave-active {
+  position: absolute;
+  width: 100%;
+  pointer-events: none;
+}
+.alert-out-leave-to {
+  opacity: 0;
+  transform: translateX(24px);
+}
+</style>

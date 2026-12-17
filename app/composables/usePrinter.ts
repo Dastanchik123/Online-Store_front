@@ -4,7 +4,7 @@ import { isThermalPrinterSupported, useThermalPrinter } from "./useThermalPrinte
 import JsBarcode from "jsbarcode";
 import { assertLabelTemplateKind, getLabelTemplateKind, type LabelKind } from "~/utils/labelTemplateKind";
 // Шаблон чека — общий для веб-кассы и Windows-кассы (Kassa-WPF), см. utils/receiptTemplate.js
-import { escapeHtml, generateReceiptHtml } from "~/utils/receiptTemplate";
+import { escapeHtml, generateDebtReceiptHtml, generateReceiptHtml } from "~/utils/receiptTemplate";
 
 interface ElectronPrinter {
   name: string;
@@ -178,8 +178,11 @@ const buildRichElementContentHTML = (el: RichLabelElement, product: any, setting
       const now = new Date();
       return `${String(now.getDate()).padStart(2, "0")}.${String(now.getMonth() + 1).padStart(2, "0")}.${now.getFullYear()}`;
     }
-    case "article":
-      return escapeHtml((el.props?.prefix || "") + (product.article || ""));
+    case "article": {
+      // Нет артикула — не печатаем и одинокий префикс «Арт: »
+      const article = String(product.article || "").trim();
+      return article ? escapeHtml((el.props?.prefix || "") + article) : "";
+    }
     case "unit": {
       const up = Number(product.unitPrice) || 0;
       const u = product.unit || "";
@@ -762,6 +765,7 @@ export const usePrinter = () => {
               <span>Подытог:</span>
               <span>${formatRichNumber(subtotal)}</span>
             </div>
+            ${Number(order?.items_discount || 0) > 0 ? `<div class="total-row" style="color: #ef4444;"><span>Скидка на товары:</span><span>-${formatRichNumber(Number(order.items_discount))}</span></div>` : ''}
             ${discount > 0 ? `<div class="total-row" style="color: #ef4444;"><span>Скидка:</span><span>-${formatRichNumber(discount)}</span></div>` : ''}
             <div class="total-row grand-total">
               <span>ИТОГО:</span>
@@ -1032,9 +1036,10 @@ export const usePrinter = () => {
     };
 
     const stamp = now.toISOString().slice(0, 10);
-    await new Promise<void>((resolve) => {
-      pdfMake.createPdf(docDefinition).download(`Остатки_товаров_${stamp}.pdf`, () => resolve());
+    const blob = await new Promise<Blob>((resolve) => {
+      pdfMake.createPdf(docDefinition).getBlob((result: Blob) => resolve(result));
     });
+    await downloadBlob(blob, `Остатки_товаров_${stamp}.pdf`);
   };
 
 
@@ -1492,6 +1497,29 @@ export const usePrinter = () => {
     }
   };
 
+  // Квитанция об оплате долга по номеру выплаты. receipt — если уже загружена
+  // (окно оплаты показывает её цифры), copy — повторная печать из истории
+  const printDebtReceipt = async (
+    paymentId: number,
+    { receipt, copy = false }: { receipt?: any; copy?: boolean } = {}
+  ) => {
+    try {
+      const data = receipt || (await useApi().apiFetch(`/accounting/debts/payments/${paymentId}/receipt`, { noCache: true }));
+      if (settings.value?.receipt_public_url === undefined) {
+        await fetchPublicSettings({ fresh: true });
+      }
+      // На кассе принтер мог ещё не выбираться в этой сессии страницы
+      if (typeof window !== "undefined" && window.electronAPI && !activePrinter.value) {
+        await initPrinter();
+      }
+      const html = generateDebtReceiptHtml(data, settings.value || {}, { copy });
+      await printHtmlUniversal(html, { kind: "receipt" });
+    } catch (e: any) {
+      console.error("Debt receipt printing failed:", e);
+      uiStore.addToast("Квитанция не напечатана: " + apiErrorMessage(e, e?.message || "ошибка печати"), "error", 6000);
+    }
+  };
+
   // Единая точка печати этикетки/ценника. Количество копий имеет смысл
   // только при печати из Electron (прямая печать без диалога) — в браузере
   // window.print() всё равно даёт напечатать только один документ за раз.
@@ -1637,6 +1665,7 @@ export const usePrinter = () => {
     fetchPrinters,
     setPrinter,
     printReceipt,
+    printDebtReceipt,
     printLabel,
     printLabelBatch,
     testPrint,

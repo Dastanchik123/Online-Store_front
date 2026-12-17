@@ -22,6 +22,9 @@ export const useUiStore = defineStore("ui", {
       isOpen: false,
       title: "",
       message: "",
+      // Свои подписи кнопок: «Отмена» под вопросом «Отменить продажу?» путает
+      yesText: "",
+      noText: "",
       resolve: null as ((value: boolean) => void) | null,
     },
   }),
@@ -58,9 +61,15 @@ export const useUiStore = defineStore("ui", {
       this.toasts = this.toasts.filter((t) => t.id !== id);
     },
 
-    showConfirm(title: string, message: string): Promise<boolean> {
+    showConfirm(
+      title: string,
+      message: string,
+      labels: { yes?: string; no?: string } = {},
+    ): Promise<boolean> {
       this.confirm.title = title;
       this.confirm.message = message;
+      this.confirm.yesText = labels.yes || "";
+      this.confirm.noText = labels.no || "";
       this.confirm.isOpen = true;
 
       return new Promise((resolve) => {

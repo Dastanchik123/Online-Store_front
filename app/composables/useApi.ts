@@ -304,20 +304,7 @@ export const useApi = () => {
         throw new Error(errorMessage);
       }
 
-      const blob = await response.blob();
-      if (isNativeFileSaveSupported()) {
-        const { saved } = await saveFileNatively(blob, fileName);
-        if (saved) useUiStore().addToast("Файл сохранён в «Загрузки»", "success");
-        return;
-      }
-      const url = window.URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      link.href = url;
-      link.setAttribute("download", fileName);
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      window.URL.revokeObjectURL(url);
+      await downloadBlob(await response.blob(), fileName);
     } catch (error) {
       console.error("Download error:", error);
       throw error;

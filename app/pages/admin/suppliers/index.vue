@@ -23,11 +23,13 @@ const loading = ref(false);
 // Поиск по уже загруженному списку (поставщиков немного — без запроса)
 const supplierSearch = ref("");
 const visibleSuppliers = computed(() => {
-  const q = supplierSearch.value.trim().toLowerCase();
+  const q = normalizeSearchText(supplierSearch.value);
   if (!q) return suppliers.value;
-  return suppliers.value.filter((s) =>
-    [s.name, s.phone, s.email, s.address].some((v) => String(v || "").toLowerCase().includes(q)),
+  const direct = suppliers.value.filter((s) =>
+    [s.name, s.phone, s.email, s.address].some((v) => normalizeSearchText(String(v || "")).includes(q)),
   );
+  // Точного нет — ищем похожие названия (опечатка)
+  return direct.length ? direct : fuzzyFilter(suppliers.value, q);
 });
 
 const supplierDebt = (s) => parseFloat(s.debt_to_supplier || 0);
@@ -593,8 +595,7 @@ onMounted(loadSuppliers);
                 class="form-select rounded-3"
               >
                 <option value="cash">💵 Наличные</option>
-                <option value="bank_transfer">🏦 Перевод</option>
-                <option value="card">💳 Карта</option>
+                <option value="bank_transfer">🏦 Безналичные</option>
               </select>
             </div>
           </div>

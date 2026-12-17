@@ -2,7 +2,10 @@
 // Погашение своего долга по QR (GoPay). Долг уменьшает только сервер после
 // подтверждения банка — окно лишь показывает QR и спрашивает статус.
 const props = defineProps({
-  debt: { type: Object, required: true },
+  debt: { type: Object, default: null },
+  // Режим «весь долг»: сумма на все заказы сразу, распределяется сама
+  clientTotal: { type: Number, default: null },
+  clientCount: { type: Number, default: 0 },
 });
 // paid — оплата подтверждена; close — окно закрыто без оплаты
 const emit = defineEmits(["paid", "close"]);
@@ -10,8 +13,11 @@ const emit = defineEmits(["paid", "close"]);
 const api = useApi();
 const POLL_MS = 3000;
 
-const remaining = computed(() => Number(props.debt.remaining_amount) || 0);
-const orderLabel = computed(() => props.debt.order?.order_number || props.debt.order_id);
+const isAll = computed(() => props.clientTotal !== null && !props.debt);
+const remaining = computed(() => (isAll.value ? props.clientTotal : Number(props.debt?.remaining_amount)) || 0);
+const orderLabel = computed(() =>
+  isAll.value ? `Все заказы (${props.clientCount})` : `Заказ №${props.debt?.order?.order_number || props.debt?.order_id}`,
+);
 
 const amount = ref(remaining.value);
 const qr = ref(null);
@@ -147,7 +153,7 @@ const createQr = async () => {
   error.value = "";
   notice.value = "";
   try {
-    const created = await api.apiFetch(`/my-debts/${props.debt.id}/qr`, {
+    const created = await api.apiFetch(isAll.value ? "/my-debts/qr" : `/my-debts/${props.debt.id}/qr`, {
       method: "POST",
       body: { amount: Number(amount.value) },
     });
@@ -243,7 +249,7 @@ onUnmounted(() => {
         <div class="modal-header border-0 pb-0">
           <div>
             <h5 id="debt-qr-title" class="modal-title fw-bold">Погашение долга</h5>
-            <div class="small text-muted">Заказ №{{ orderLabel }}</div>
+            <div class="small text-muted">{{ orderLabel }}</div>
           </div>
           <button type="button" class="btn-close" aria-label="Закрыть" :disabled="busy" @click="close"></button>
         </div>
@@ -252,7 +258,7 @@ onUnmounted(() => {
           <!-- Шаг 1: сумма -->
           <form v-if="!qr" id="debt-qr-form" novalidate @submit.prevent="createQr">
             <div class="d-flex justify-content-between mb-3">
-              <span class="text-muted">Остаток долга</span>
+              <span class="text-muted">{{ isAll ? "Ваш долг" : "Остаток долга" }}</span>
               <span class="fw-bold text-danger">{{ formatMoney(remaining) }}</span>
             </div>
             <label class="form-label" for="debt-qr-amount">Сумма оплаты, сом</label>
@@ -273,7 +279,10 @@ onUnmounted(() => {
               </button>
             </div>
             <div v-if="amountError" class="text-danger small mt-1">{{ amountError }}</div>
-            <div v-else class="form-text">Можно оплатить весь долг или часть.</div>
+            <div v-else class="form-text">
+              Можно оплатить весь долг или часть.
+              <template v-if="isAll">Сумма сама спишется с самых старых заказов.</template>
+            </div>
           </form>
 
           <!-- Шаг 2: QR и ожидание банка -->

@@ -91,8 +91,12 @@ const avatarUrl = computed(() => {
   }&background=random&size=128`;
 });
 
-const handleAvatarUpload = async (event) => {
-  const file = event.target.files[0];
+// Просмотр своего фото по клику на аватар (заглушка без фото не открывается)
+const photoViewer = ref(false);
+const hasRealPhoto = computed(() => !!(user.value?.avatar_url || user.value?.avatar_path));
+
+const handleAvatarUpload = async (eventOrFile) => {
+  const file = eventOrFile?.target ? eventOrFile.target.files[0] : eventOrFile;
   if (!file) return;
 
   const formData = new FormData();
@@ -137,6 +141,8 @@ const fetchDebts = async () => {
   }
 };
 
+const formatDate = (d) => (d ? new Date(d).toLocaleDateString("ru-RU") : "");
+
 const handleLogout = async () => {
   await logout();
 };
@@ -145,10 +151,17 @@ const handleLogout = async () => {
 const totalDebt = computed(() =>
   debts.value.reduce((sum, d) => sum + Number(d.remaining_amount || 0), 0),
 );
-const payingDebt = ref(null);
+const payingAll = ref(false);
 
 const onDebtPaid = (payment) => {
-  payingDebt.value = null;
+  const wasAll = payingAll.value;
+  payingAll.value = false;
+  // При оплате «всего долга» остаток считаем по списку заказов после обновления
+  if (wasAll) {
+    ui.addToast(`Оплата получена: ${formatPrice(payment.amount)}`, "success", 6000);
+    fetchDebts();
+    return;
+  }
   const left = Number(payment.debt?.remaining_amount || 0);
   ui.addToast(
     left > 0
@@ -160,12 +173,6 @@ const onDebtPaid = (payment) => {
   fetchDebts();
 };
 
-// Окно закрыто без подтверждения — остаток всё равно перечитываем
-const closeDebtPayment = () => {
-  payingDebt.value = null;
-  fetchDebts();
-};
-
 onMounted(() => {
   loadUser();
   fetchDebts();
@@ -173,278 +180,455 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="profile-page">
-    <div class="container py-5">
-      <h2 class="mb-4">Профиль</h2>
-
+  <div class="pf">
+    <div class="pf-wrap">
       <div v-if="loading" class="text-center py-5">
         <div class="spinner-border text-primary" role="status">
           <span class="visually-hidden">Загрузка...</span>
         </div>
       </div>
 
-      <div v-else class="row">
-        <div class="col-lg-8">
-          <div class="card shadow-sm border-0">
-            <div class="card-header bg-primary text-white">
-              <h5 class="mb-0">Личная информация</h5>
+      <template v-else>
+        <!-- Шапка профиля -->
+        <section class="pf-hero">
+          <div class="pf-avatar">
+            <img
+              :src="avatarUrl"
+              alt="Фото профиля"
+              :class="{ 'pf-avatar-zoom': hasRealPhoto }"
+              :role="hasRealPhoto ? 'button' : undefined"
+              :tabindex="hasRealPhoto ? 0 : undefined"
+              :title="hasRealPhoto ? 'Открыть фото' : undefined"
+              @click="hasRealPhoto && (photoViewer = true)"
+              @keydown.enter="hasRealPhoto && (photoViewer = true)"
+            />
+            <button type="button" class="pf-avatar-edit" title="Изменить фото" aria-label="Изменить фото" @click="fileInput.click()">
+              <i class="bi bi-camera-fill"></i>
+            </button>
+            <input ref="fileInput" type="file" class="d-none" accept="image/*" @change="handleAvatarUpload" />
+          </div>
+          <div class="pf-hero-info">
+            <h1 class="pf-name">{{ user?.name }}</h1>
+            <!-- Покупатели входят по номеру — email у них может не быть -->
+            <div class="pf-contact">{{ user?.phone || user?.email }}</div>
+            <div v-if="user?.created_at" class="pf-since">
+              С нами с {{ new Date(user.created_at).toLocaleDateString("ru-RU", { month: "long", year: "numeric" }) }}
             </div>
-            <div class="card-body">
-              <div class="d-flex align-items-center mb-4 border-bottom pb-4">
-                <div class="position-relative me-4">
-                  <img
-                    :src="avatarUrl"
-                    class="rounded-circle object-fit-cover shadow-sm border border-2 border-white"
-                    style="width: 100px; height: 100px"
-                    alt="Avatar"
-                  />
-                  <button
-                    class="btn btn-sm btn-primary position-absolute bottom-0 end-0 rounded-circle d-flex align-items-center justify-content-center border border-2 border-white shadow-sm"
-                    style="width: 44px; height: 44px"
-                    @click="fileInput.click()"
-                    title="Изменить фото"
-                    aria-label="Изменить фото"
-                  >
-                    <i class="bi bi-pencil-fill" style="font-size: 0.75rem"></i>
-                  </button>
-                  <input
-                    type="file"
-                    ref="fileInput"
-                    class="d-none"
-                    accept="image/*"
-                    @change="handleAvatarUpload"
-                  />
-                </div>
-                <div style="min-width: 0">
-                  <h4 class="mb-1 fw-bold text-break">{{ user?.name }}</h4>
-                  <!-- Покупатели входят по номеру — email у них может не быть -->
-                  <p class="text-muted mb-0 text-break">
-                    {{ user?.phone || user?.email }}
-                  </p>
-                </div>
-              </div>
-
-              <div class="row mb-3">
-                <div class="col-sm-4 text-muted">
-                  <strong>Дата регистрации:</strong>
-                </div>
-                <div class="col-sm-8">
-                  {{
-                    user?.created_at
-                      ? new Date(user.created_at).toLocaleDateString("ru-RU")
-                      : "Не указано"
-                  }}
-                </div>
-              </div>
+            <div class="pf-photo-wrap">
+              <CommonPhotoPicker
+                :model-value="null"
+                :size="0"
+                compact
+                class="pf-photo-picker"
+                @update:model-value="handleAvatarUpload"
+              />
             </div>
           </div>
+          <div class="pf-hero-actions">
+            <NuxtLink to="/profile/orders" class="pf-btn pf-btn--light">
+              <i class="bi bi-bag"></i>Мои заказы
+            </NuxtLink>
+            <button type="button" class="pf-btn pf-btn--ghost" @click="handleLogout">
+              <i class="bi bi-box-arrow-right"></i>Выйти
+            </button>
+          </div>
+        </section>
 
-          <div
-            v-if="debts.length > 0"
-            class="card shadow-sm border-0 mt-4 overflow-hidden"
-          >
-            <div
-              class="card-header bg-danger text-white d-flex justify-content-between align-items-center"
+        <!-- Долг -->
+        <section v-if="debts.length > 0" class="pf-card">
+          <div class="pf-debt-top">
+            <div>
+              <div class="pf-label">Ваш долг</div>
+              <div class="pf-debt-sum">{{ formatPrice(totalDebt) }}</div>
+              <div class="pf-sub">{{ debts.length }} {{ debts.length === 1 ? "заказ" : debts.length < 5 ? "заказа" : "заказов" }}</div>
+            </div>
+            <button
+              v-if="debts.some((d) => d.order_id)"
+              type="button"
+              class="pf-btn pf-btn--primary"
+              @click="payingAll = true"
             >
-              <h5 class="mb-0">Долги и оплаты</h5>
-              <span class="badge bg-white text-danger rounded-pill">
-                Активных: {{ debts.length }}
-              </span>
-            </div>
-            <div class="card-body p-0">
-              <div
-                class="d-flex flex-wrap justify-content-between align-items-center gap-2 px-4 py-3 border-bottom"
-              >
-                <span class="text-muted">Ваш долг</span>
-                <span class="fs-4 fw-bold text-danger">{{ formatPrice(totalDebt) }}</span>
-              </div>
-              <div v-if="loadingDebts" class="p-5 text-center">
-                <div
-                  class="spinner-border text-danger spinner-border-sm"
-                  role="status"
-                ></div>
-                <div class="mt-2 small text-muted">Загрузка данных...</div>
-              </div>
+              <i class="bi bi-qr-code"></i>Погасить долг
+            </button>
+          </div>
 
-              <div v-else class="list-group list-group-flush">
-                <div
-                  v-for="debt in debts"
-                  :key="debt.id"
-                  class="list-group-item p-4"
-                >
-                  <div
-                    class="d-flex justify-content-between align-items-start mb-3"
-                  >
-                    <div>
-                      <h6 class="fw-bold mb-1 text-break">
-                        {{ debt.order_id ? `Заказ №${debt.order?.order_number || debt.order_id}` : "Долг" }}
-                      </h6>
-                      <div class="small text-muted">
-                        От
-                        {{
-                          new Date(debt.created_at).toLocaleDateString("ru-RU")
-                        }}
-                      </div>
-                    </div>
-                    <span
-                      class="badge"
-                      :class="{
-                        'bg-success': debt.status === 'paid',
-                        'bg-warning text-dark': debt.status === 'partial',
-                        'bg-danger': debt.status === 'active',
-                      }"
-                    >
-                      {{
-                        debt.status === "paid"
-                          ? "Оплачен"
-                          : debt.status === "partial"
-                          ? "Частично оплачен"
-                          : "Не оплачен"
-                      }}
-                    </span>
+          <div v-if="loadingDebts" class="text-center py-4">
+            <span class="spinner-border spinner-border-sm text-danger" role="status"></span>
+          </div>
+
+          <ul v-else class="pf-orders">
+            <li v-for="debt in debts" :key="debt.id" class="pf-order">
+              <div class="pf-order-row">
+                <div class="pf-order-main">
+                  <NuxtLink v-if="debt.order_id" :to="`/profile/orders/${debt.order_id}`" class="pf-order-link">
+                    Заказ №{{ debt.order?.order_number || debt.order_id }}
+                    <i class="bi bi-chevron-right"></i>
+                  </NuxtLink>
+                  <span v-else class="pf-order-link pf-order-link--plain">Долг</span>
+                  <div class="pf-sub">от {{ formatDate(debt.created_at) }}</div>
+                </div>
+                <div class="pf-order-sum">
+                  <div class="pf-order-left" :class="{ 'is-zero': !(debt.remaining_amount > 0) }">
+                    {{ formatPrice(debt.remaining_amount) }}
                   </div>
-
-                  <div class="row g-3 mb-3">
-                    <div class="col-md-4">
-                      <div class="p-2 bg-light rounded text-center">
-                        <div
-                          class="x-small text-muted text-uppercase fw-bold"
-                          style="font-size: 0.75rem"
-                        >
-                          Всего
-                        </div>
-                        <div class="fw-bold">
-                          {{ formatPrice(debt.total_amount) }}
-                        </div>
-                      </div>
-                    </div>
-                    <div class="col-md-4">
-                      <div class="p-2 bg-light rounded text-center">
-                        <div
-                          class="x-small text-muted text-uppercase fw-bold"
-                          style="font-size: 0.75rem"
-                        >
-                          Оплачено
-                        </div>
-                        <div class="fw-bold text-success">
-                          {{ formatPrice(debt.paid_amount) }}
-                        </div>
-                      </div>
-                    </div>
-                    <div class="col-md-4">
-                      <div
-                        class="p-2 bg-light rounded text-center"
-                        :class="{
-                          'bg-danger-subtle': debt.remaining_amount > 0,
-                        }"
-                      >
-                        <div
-                          class="x-small text-muted text-uppercase fw-bold"
-                          style="font-size: 0.75rem"
-                        >
-                          Остаток
-                        </div>
-                        <div
-                          class="fw-bold"
-                          :class="
-                            debt.remaining_amount > 0 ? 'text-danger' : ''
-                          "
-                        >
-                          {{ formatPrice(debt.remaining_amount) }}
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-
-                  <template v-if="Number(debt.remaining_amount) > 0">
-                    <button
-                      v-if="debt.order_id"
-                      type="button"
-                      class="btn btn-primary w-100"
-                      @click="payingDebt = debt"
-                    >
-                      <i class="bi bi-qr-code me-1"></i> Погасить по QR
-                    </button>
-                    <div v-else class="small text-muted">
-                      Этот долг можно погасить только в магазине.
-                    </div>
-                  </template>
-
-                  <div v-if="debt.payments?.length" class="mt-3">
-                    <button
-                      class="btn btn-sm btn-link text-decoration-none p-0 w-100 text-start d-flex justify-content-between align-items-center"
-                      style="min-height: 44px"
-                      type="button"
-                      data-bs-toggle="collapse"
-                      :data-bs-target="'#payments-' + debt.id"
-                    >
-                      <span class="small fw-bold text-dark"
-                        >История платежей</span
-                      >
-                      <i class="bi bi-chevron-down small"></i>
-                    </button>
-                    <div class="collapse mt-2" :id="'payments-' + debt.id">
-                      <div class="table-responsive">
-                        <table
-                          class="table table-sm table-borderless mb-0"
-                          style="font-size: 0.875rem"
-                        >
-                          <tbody class="text-muted">
-                            <tr
-                              v-for="payment in debt.payments"
-                              :key="payment.id"
-                            >
-                              <td>
-                                {{
-                                  new Date(
-                                    payment.created_at,
-                                  ).toLocaleDateString("ru-RU")
-                                }}
-                              </td>
-                              <td>
-                                {{ getPaymentMethodRu(payment.payment_method) }}
-                              </td>
-                              <td class="text-end fw-bold text-success">
-                                +{{ formatPrice(payment.amount) }}
-                              </td>
-                            </tr>
-                          </tbody>
-                        </table>
-                      </div>
-                    </div>
+                  <div class="pf-sub">
+                    из {{ formatPrice(debt.total_amount) }}<template v-if="Number(debt.paid_amount) > 0">, оплачено {{ formatPrice(debt.paid_amount) }}</template>
                   </div>
                 </div>
               </div>
-            </div>
-          </div>
-        </div>
-
-        <div class="col-lg-4">
-          <div class="card shadow-sm border-0 mb-3">
-            <div class="card-body">
-              <h5 class="card-title">Быстрые действия</h5>
-              <div class="d-grid gap-2">
-                <NuxtLink to="/profile/orders" class="btn btn-outline-primary">
-                  <i class="bi bi-bag"></i> Мои заказы
-                </NuxtLink>
-                <button class="btn btn-outline-danger" @click="handleLogout">
-                  <i class="bi bi-box-arrow-right"></i> Выйти
-                </button>
+              <div class="pf-order-foot">
+                <span class="pf-pill" :class="`pf-pill--${debt.status}`">
+                  {{ debt.status === "paid" ? "Оплачен" : debt.status === "partial" ? "Частично оплачен" : "Не оплачен" }}
+                </span>
+                <details v-if="debt.payments?.length" class="pf-pay-history">
+                  <summary>История платежей ({{ debt.payments.length }})</summary>
+                  <ul>
+                    <li v-for="payment in debt.payments" :key="payment.id">
+                      <span>{{ formatDate(payment.created_at) }}</span>
+                      <span class="text-muted">{{ getPaymentMethodRu(payment.payment_method) }}</span>
+                      <b>+{{ formatPrice(payment.amount) }}</b>
+                    </li>
+                  </ul>
+                </details>
               </div>
-              <NuxtLink to="/privacy" class="d-block small mt-2 py-3 text-center">Политика конфиденциальности</NuxtLink>
-            </div>
-          </div>
+            </li>
+          </ul>
+        </section>
 
-        </div>
-      </div>
+        <section v-else-if="!loadingDebts" class="pf-card pf-ok">
+          <i class="bi bi-check-circle-fill"></i>
+          <div>
+            <div class="fw-bold">Долгов нет</div>
+            <div class="pf-sub">Все ваши заказы оплачены</div>
+          </div>
+        </section>
+
+        <NuxtLink to="/privacy" class="pf-privacy">Политика конфиденциальности</NuxtLink>
+      </template>
     </div>
 
     <DebtQrModal
-      v-if="payingDebt"
-      :key="payingDebt.id"
-      :debt="payingDebt"
+      v-if="payingAll"
+      key="all"
+      :client-total="totalDebt"
+      :client-count="debts.length"
       @paid="onDebtPaid"
-      @close="closeDebtPayment"
+      @close="payingAll = false; fetchDebts()"
     />
-  </div>
+      <CommonPhotoViewer
+      :show="photoViewer && hasRealPhoto"
+      :src="avatarUrl"
+      :caption="user?.name"
+      @close="photoViewer = false"
+    />
+</div>
 </template>
+
+<style scoped>
+.pf-avatar-zoom { cursor: zoom-in; }
+.pf-photo-picker :deep(.pp-thumb) { display: none; }
+.pf-photo-wrap { margin-top: 10px; }
+.pf {
+  background: var(--ds-color-surface-2, #f1f5f9);
+  min-height: 70vh;
+  padding: 24px 12px 56px;
+}
+.pf-wrap {
+  max-width: 820px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+/* Шапка */
+.pf-hero {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 20px;
+  padding: 24px;
+  border-radius: 20px;
+  color: #fff;
+  background: linear-gradient(135deg, #0f172a 0%, #1e3a5f 100%);
+  box-shadow: var(--ds-shadow-md, 0 10px 30px rgba(2, 6, 23, 0.18));
+}
+.pf-avatar {
+  position: relative;
+  width: 96px;
+  height: 96px;
+}
+.pf-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 50%;
+  border: 3px solid rgba(255, 255, 255, 0.85);
+}
+.pf-avatar-edit {
+  position: absolute;
+  right: -4px;
+  bottom: -4px;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: 2px solid #fff;
+  background: #3b82f6;
+  color: #fff;
+  display: grid;
+  place-items: center;
+  font-size: 0.85rem;
+}
+.pf-hero-info {
+  min-width: 0;
+}
+.pf-name {
+  margin: 0;
+  font-size: 1.5rem;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+.pf-contact {
+  opacity: 0.85;
+  overflow-wrap: anywhere;
+}
+.pf-since {
+  margin-top: 2px;
+  font-size: 0.85rem;
+  opacity: 0.65;
+}
+.pf-hero-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* Кнопки */
+.pf-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 20px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  font-weight: 600;
+  font-size: 0.95rem;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background 0.2s, transform 0.1s;
+  white-space: nowrap;
+}
+.pf-btn:active {
+  transform: scale(0.98);
+}
+.pf-btn--light {
+  background: #fff;
+  color: #0f172a;
+}
+.pf-btn--light:hover {
+  background: #e2e8f0;
+}
+.pf-btn--ghost {
+  background: transparent;
+  color: #fff;
+  border-color: rgba(255, 255, 255, 0.4);
+}
+.pf-btn--ghost:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+.pf-btn--primary {
+  background: #2563eb;
+  color: #fff;
+}
+.pf-btn--primary:hover {
+  background: #1d4ed8;
+}
+
+/* Карточки */
+.pf-card {
+  background: #fff;
+  border-radius: 20px;
+  padding: 24px;
+  box-shadow: var(--ds-shadow-sm, 0 2px 8px rgba(0, 0, 0, 0.06));
+}
+.pf-label {
+  font-size: 0.8rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #64748b;
+}
+.pf-sub {
+  font-size: 0.85rem;
+  color: #64748b;
+}
+.pf-debt-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+  padding-bottom: 20px;
+  border-bottom: 1px solid #e2e8f0;
+}
+.pf-debt-sum {
+  font-size: 2.1rem;
+  font-weight: 800;
+  line-height: 1.1;
+  color: #dc2626;
+}
+
+/* Заказы в долге */
+.pf-orders {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.pf-order {
+  padding: 16px 0;
+  border-bottom: 1px solid #e2e8f0;
+}
+.pf-order:last-child {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+.pf-order-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+}
+.pf-order-main {
+  min-width: 0;
+}
+.pf-order-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: 700;
+  color: #0f172a;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+a.pf-order-link:hover {
+  color: #2563eb;
+}
+.pf-order-link .bi {
+  font-size: 0.75rem;
+  opacity: 0.5;
+}
+.pf-order-sum {
+  text-align: right;
+  flex-shrink: 0;
+}
+.pf-order-left {
+  font-size: 1.15rem;
+  font-weight: 800;
+  color: #dc2626;
+}
+.pf-order-left.is-zero {
+  color: #16a34a;
+}
+.pf-order-foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  margin-top: 10px;
+  flex-wrap: wrap;
+}
+.pf-pill {
+  display: inline-block;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  background: #fee2e2;
+  color: #b91c1c;
+}
+.pf-pill--partial {
+  background: #fef3c7;
+  color: #92400e;
+}
+.pf-pill--paid {
+  background: #dcfce7;
+  color: #166534;
+}
+
+/* История платежей */
+.pf-pay-history {
+  font-size: 0.85rem;
+  min-width: 220px;
+}
+.pf-pay-history summary {
+  cursor: pointer;
+  color: #2563eb;
+  font-weight: 600;
+  min-height: 28px;
+}
+.pf-pay-history ul {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+}
+.pf-pay-history li {
+  display: grid;
+  grid-template-columns: 1fr 1fr auto;
+  gap: 8px;
+  padding: 4px 0;
+}
+.pf-pay-history b {
+  color: #16a34a;
+}
+
+.pf-ok {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.pf-ok .bi {
+  font-size: 1.8rem;
+  color: #16a34a;
+}
+.pf-privacy {
+  align-self: center;
+  font-size: 0.85rem;
+  color: #64748b;
+  padding: 8px;
+}
+
+@media (max-width: 640px) {
+  .pf {
+    padding: 12px 8px 40px;
+  }
+  .pf-hero {
+    grid-template-columns: auto 1fr;
+    padding: 18px;
+  }
+  .pf-hero-actions {
+    grid-column: 1 / -1;
+    flex-direction: row;
+  }
+  .pf-hero-actions .pf-btn {
+    flex: 1;
+  }
+  .pf-avatar {
+    width: 72px;
+    height: 72px;
+  }
+  .pf-name {
+    font-size: 1.2rem;
+  }
+  .pf-card {
+    padding: 18px;
+  }
+  .pf-debt-sum {
+    font-size: 1.8rem;
+  }
+  .pf-debt-top .pf-btn {
+    width: 100%;
+  }
+}
+</style>

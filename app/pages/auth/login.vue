@@ -141,6 +141,20 @@ const submitName = async () => {
   }
 };
 
+// «Назад» по шагам: с кода — к номеру, с номера — со страницы.
+// На шаге имени вход уже выполнен, уходить назад некуда — кнопки нет.
+const leavePage = useLeavePage();
+const goBack = () => {
+  if (step.value === "code") changePhone();
+  else leavePage("/");
+};
+// Системная кнопка «Назад» в приложении ведёт себя так же
+useBackHandler(() => {
+  if (step.value === "phone") return false;
+  if (step.value === "code") changePhone();
+  return true;
+});
+
 onMounted(() => nextTick(() => phoneEl.value?.focus()));
 onUnmounted(() => clearInterval(resendTimer));
 </script>
@@ -149,6 +163,8 @@ onUnmounted(() => clearInterval(resendTimer));
   <div class="auth-viewport">
     <div class="auth-bubble bubble-1"></div>
     <div class="auth-bubble bubble-2"></div>
+
+    <AuthBackButton v-if="step !== 'name'" @back="goBack" />
 
     <div class="auth-card-container animate-fade-in">
       <div class="auth-glass-card shadow-2xl">
@@ -311,6 +327,10 @@ onUnmounted(() => clearInterval(resendTimer));
   background: #0f172a;
   position: relative;
   overflow: hidden;
+  /* clip, а не только hidden: при hidden блок всё равно прокручивался вбок,
+     когда фокус попадал в поле (кружки фона шире экрана) — на телефоне
+     карточка «Как вас зовут?» уезжала влево. Старые браузеры возьмут hidden */
+  overflow: clip;
   padding: 2rem;
 }
 
@@ -570,5 +590,9 @@ onUnmounted(() => clearInterval(resendTimer));
     width: 200px;
     height: 200px;
   }
+}
+/* Место под кнопку «Назад» сверху: на низком экране карточка не наезжает на неё */
+.auth-viewport {
+  padding-top: 4.75rem;
 }
 </style>

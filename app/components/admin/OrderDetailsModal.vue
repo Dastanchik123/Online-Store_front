@@ -3,6 +3,8 @@ const props = defineProps({
   show: Boolean,
   order: Object,
   readOnly: { type: Boolean, default: false },
+  // Только просмотр чека (отчёт по прибыли): без правки и без плашки «возврат»
+  viewOnly: { type: Boolean, default: false },
 });
 const emit = defineEmits(["close", "updated"]);
 
@@ -72,7 +74,7 @@ const getStatusText = (status) => {
 };
 
 const getPaymentStatusText = (status) => {
-  const texts = { paid: "Оплачено", pending: "Ожидает", failed: "Ошибка" };
+  const texts = { paid: "Оплачено", partial: "Частично", pending: "Ожидает", failed: "Ошибка" };
   return texts[status] || status;
 };
 
@@ -97,7 +99,9 @@ const getPaymentMethodText = (method) => {
     v-if="localOrder"
     :show="show"
     :title="
-      readOnly
+      viewOnly
+        ? 'Чек ' + localOrder.order_number
+        : readOnly
         ? 'Просмотр возврата по чеку #' + localOrder.order_number
         : 'Детали заказа ' + localOrder.order_number
     "
@@ -105,7 +109,7 @@ const getPaymentMethodText = (method) => {
     @close="emit('close')"
   >
     <div class="modal-body-scrollable p-3">
-      <div class="row g-4 mb-4" v-if="!readOnly">
+      <div class="row g-4 mb-4" v-if="!readOnly && !viewOnly">
         <div class="col-md-6">
           <div class="status-edit-card p-3 rounded-4 border bg-light h-100">
             <label class="form-label text-muted small fw-bold mb-2"
@@ -136,6 +140,7 @@ const getPaymentMethodText = (method) => {
             >
               <option value="pending">⏳ Ожидает</option>
               <option value="paid">✅ Оплачено</option>
+              <option value="partial">🟠 Частично</option>
               <option value="failed">❌ Ошибка</option>
             </select>
             <label class="form-label text-muted small fw-bold mb-2"
@@ -174,7 +179,7 @@ const getPaymentMethodText = (method) => {
 
       <div
         class="alert alert-danger rounded-4 d-flex align-items-center mb-4"
-        v-else
+        v-else-if="!viewOnly"
       >
         <i class="bi bi-arrow-counterclockwise fs-4 me-3"></i>
         <div>
@@ -285,7 +290,7 @@ const getPaymentMethodText = (method) => {
             Закрыть
           </button>
           <button
-            v-if="!readOnly"
+            v-if="!readOnly && !viewOnly"
             class="btn btn-primary rounded-pill px-4 fw-bold"
             :disabled="isUpdating"
             @click="updateOrderStatus"

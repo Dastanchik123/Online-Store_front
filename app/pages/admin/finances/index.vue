@@ -19,7 +19,9 @@ const {
 const { getStaff } = usePos();
 const uiStore = useUiStore();
 
-const balances = ref({ cash: 0, bank: 0 });
+// null — не загрузились: показываем «—», а не «0 сом», будто касса пуста
+const balances = ref<{ cash: number | null; bank: number | null }>({ cash: null, bank: null });
+const balancesError = ref(false);
 
 const transactions = ref<any[]>([]);
 const pageInfo = ref({ current_page: 1, last_page: 1, per_page: 20, total: 0 });
@@ -124,12 +126,13 @@ const changePage = (page: number) => {
 
 const fetchBalances = async () => {
   try {
-    
     const data: any = await getBalances();
-    balances.value.cash = data.cash_balance;
-    balances.value.bank = data.bank_balance;
+    balances.value.cash = Number(data.cash_balance);
+    balances.value.bank = Number(data.bank_balance);
+    balancesError.value = false;
   } catch (error) {
-    console.error("Balance fetch error:", error);
+    balances.value = { cash: null, bank: null };
+    balancesError.value = true;
   }
 };
 
@@ -205,6 +208,7 @@ const handleSubmit = async () => {
     showModal.value = false;
     resetForm();
     fetchTransactions();
+    fetchBalances();
   } catch (error) {
     uiStore.error(apiErrorMessage(error, "Ошибка при сохранении"));
   } finally {
@@ -233,6 +237,7 @@ const confirmDelete = async () => {
     deleteTargetId.value = null;
     uiStore.success("Запись удалена");
     fetchTransactions();
+    fetchBalances();
   } catch (error) {
     uiStore.error(apiErrorMessage(error, "Ошибка при удалении"));
   } finally {
@@ -365,7 +370,12 @@ watch(filters, fetchTransactions, { deep: true });
         </div>
         <div class="min-w-0">
           <div class="adm-stat-label">Наличные</div>
-          <div class="adm-stat-value">{{ formatPrice(balances.cash) }}</div>
+          <div class="adm-stat-value">
+            {{ balances.cash === null ? "—" : formatPrice(balances.cash) }}
+          </div>
+          <button v-if="balancesError" type="button" class="btn btn-link btn-sm p-0 small" @click="fetchBalances">
+            Не загрузилось — повторить
+          </button>
         </div>
       </div>
       <div class="adm-stat">
@@ -374,7 +384,9 @@ watch(filters, fetchTransactions, { deep: true });
         </div>
         <div class="min-w-0">
           <div class="adm-stat-label">На счету</div>
-          <div class="adm-stat-value">{{ formatPrice(balances.bank) }}</div>
+          <div class="adm-stat-value">
+            {{ balances.bank === null ? "—" : formatPrice(balances.bank) }}
+          </div>
         </div>
       </div>
       <div class="adm-stat">

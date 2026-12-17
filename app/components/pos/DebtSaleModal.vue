@@ -48,7 +48,13 @@
                 class="debt-customer d-flex align-items-center gap-3 p-3 rounded-4"
               >
                 <div class="debt-avatar">
-                  {{ initials(customer.name) }}
+                  <img
+                    v-if="customerPhoto"
+                    :src="customerPhoto"
+                    alt=""
+                    class="debt-avatar-img"
+                  />
+                  <template v-else>{{ initials(customer.name) }}</template>
                 </div>
                 <div class="flex-grow-1 min-w-0">
                   <div class="fw-bold text-truncate">{{ customer.name }}</div>
@@ -102,9 +108,19 @@
                     @mouseenter="resultIndex = i"
                     @click="pickCustomer(u)"
                   >
-                    <div class="fw-semibold small">{{ u.name }}</div>
-                    <div class="x-small text-muted">
-                      {{ u.phone || u.email }}
+                    <div class="d-flex align-items-center gap-2">
+                      <img
+                        v-if="photoOf(u)"
+                        :src="photoOf(u)"
+                        alt=""
+                        class="debt-result-photo"
+                      />
+                      <div class="min-w-0">
+                        <div class="fw-semibold small">{{ u.name }}</div>
+                        <div class="x-small text-muted">
+                          {{ u.phone || u.email }}
+                        </div>
+                      </div>
                     </div>
                   </button>
                 </div>
@@ -150,6 +166,9 @@
                       </div>
                     </div>
                   </div>
+                  <div class="mt-2">
+                    <CommonPhotoPicker v-model="newCustomer.photo" :size="56" />
+                  </div>
                   <div v-if="createError" class="text-danger small mt-2">
                     {{ createError }}
                   </div>
@@ -175,6 +194,24 @@
                     </button>
                   </div>
                 </div>
+              </div>
+              <!-- Фото должника: снять сразу или загрузить -->
+              <div v-if="customer" class="d-flex align-items-center gap-2 mt-2 ps-1">
+                <CommonPhotoPicker
+                  :model-value="null"
+                  :current-url="''"
+                  :size="0"
+                  compact
+                  class="debt-photo-picker"
+                  @update:model-value="saveCustomerPhoto"
+                />
+                <span v-if="photoSaving" class="small text-muted">
+                  <span class="spinner-border spinner-border-sm me-1"></span>Сохраняю…
+                </span>
+                <span v-else-if="photoError" class="small text-danger">{{ photoError }}</span>
+                <span v-else-if="!customerPhoto" class="small text-muted">
+                  Фото должника не добавлено
+                </span>
               </div>
             </section>
 
@@ -351,7 +388,11 @@ const props = defineProps({
 });
 const emit = defineEmits(["close", "confirm"]);
 
-const { searchUsers, createCustomer } = usePos();
+const { searchUsers, createCustomer, setCustomerPhoto } = usePos();
+const { getImageUrl } = useImageUrl();
+
+const photoOf = (u) => (u?.avatar_url ? getImageUrl(u.avatar_url) : "");
+const customerPhoto = computed(() => photoOf(customer.value));
 
 const presets = [
   { label: "Без взноса", share: 0 },
@@ -482,14 +523,14 @@ const newNameEl = ref(null);
 const creating = ref(false);
 const savingCustomer = ref(false);
 const createError = ref("");
-const newCustomer = ref({ name: "", phone: "" });
+const newCustomer = ref({ name: "", phone: "", photo: null });
 
 const startCreate = () => {
   const typed = query.value.trim();
   const digits = typed.replace(/\D+/g, "").replace(/^(996|0)/, "");
   newCustomer.value = /\d{3,}/.test(typed)
-    ? { name: "", phone: digits }
-    : { name: typed, phone: "" };
+    ? { name: "", phone: digits, photo: null }
+    : { name: typed, phone: "", photo: null };
   createError.value = "";
   creating.value = true;
   results.value = [];
@@ -507,6 +548,7 @@ const saveCustomer = async () => {
     const res = await createCustomer({
       name: newCustomer.value.name.trim(),
       phone: `+996${newCustomer.value.phone}`,
+      photo: newCustomer.value.photo,
     });
     creating.value = false;
     pickCustomer(res.customer);
@@ -517,6 +559,24 @@ const saveCustomer = async () => {
       "Не удалось добавить клиента.";
   } finally {
     savingCustomer.value = false;
+  }
+};
+
+// Фото существующего клиента: сохраняется сразу после снимка/выбора файла
+const photoSaving = ref(false);
+const photoError = ref("");
+const saveCustomerPhoto = async (file) => {
+  if (!file || !customer.value) return;
+  photoSaving.value = true;
+  photoError.value = "";
+  try {
+    const res = await setCustomerPhoto(customer.value.id, file);
+    customer.value = { ...customer.value, ...res.customer };
+  } catch (e) {
+    photoError.value =
+      e?.data?.errors?.photo?.[0] || e?.data?.message || "Не удалось сохранить фото.";
+  } finally {
+    photoSaving.value = false;
   }
 };
 
@@ -541,6 +601,9 @@ const onKeydown = (e) => {
     return;
   }
   if (e.key !== "Enter") return;
+  // Enter на кнопках фото («Снять», «Загрузить») — их собственное действие,
+  // а не оформление долга
+  if (e.target?.closest?.(".pp")) return;
   e.preventDefault();
   // Enter в поиске выбирает клиента, в форме нового клиента — сохраняет
   // его, в остальных полях — оформляет долг
@@ -632,6 +695,22 @@ onUnmounted(() => clearTimeout(searchTimer));
 }
 .debt-customer {
   background: var(--bs-primary-bg-subtle);
+}
+.debt-avatar-img {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  object-fit: cover;
+}
+.debt-result-photo {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  object-fit: cover;
+  flex-shrink: 0;
+}
+.debt-photo-picker :deep(.pp-thumb) {
+  display: none;
 }
 .debt-avatar {
   width: 40px;

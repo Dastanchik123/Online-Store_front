@@ -84,6 +84,13 @@ export const useOrders = () => {
     }
   };
 
+  // Записать кассовую продажу на клиента; userId = null — вернуть «гостя»
+  const setOrderCustomer = async (id: number | string, userId: number | null) =>
+    await api.apiFetch(`/orders/${id}/customer`, {
+      method: "PUT",
+      body: { user_id: userId },
+    });
+
   const downloadOrderInvoice = async (id: number | string) => {
     try {
       await api.downloadFile(`/reports/order/${id}`, `Накладная_№${id}.pdf`);
@@ -109,6 +116,7 @@ export const useOrders = () => {
     cancelOrder,
     generatePaymentQr,
     updateOrder,
+    setOrderCustomer,
     downloadOrderInvoice,
     trackOrder,
     downloadOrderThermalReceipt: async (id: number | string) => {

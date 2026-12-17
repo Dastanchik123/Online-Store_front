@@ -341,6 +341,7 @@ const getStatusText = (status) => {
 const getPaymentStatusText = (status) => {
   const texts = {
     paid: "Оплачено",
+    partial: "Частично",
     pending: "Ожидает",
     failed: "Ошибка",
   };
@@ -360,6 +361,7 @@ const STATUS_QUICK_OPTIONS = [
 const PAYMENT_STATUS_QUICK_OPTIONS = [
   { value: "pending", label: "Ожидает" },
   { value: "paid", label: "Оплачено" },
+  { value: "partial", label: "Частично" },
   { value: "failed", label: "Ошибка" },
 ];
 
@@ -499,8 +501,28 @@ watch(showAdvancedFilters, async () => {
   setTimeout(updateTableHeight, 350);
 });
 
+// Переход из карточки клиента: /admin/orders?order=ID — сразу открываем
+// этот заказ (в списке его может не быть: по умолчанию показан только сегодняшний день)
+const route = useRoute();
+const router = useRouter();
+const openOrderFromQuery = async () => {
+  const id = route.query.order;
+  if (!id) return;
+  try {
+    const order = await useOrders().getOrder(String(id));
+    if (order) openOrderModal(order);
+  } catch (error) {
+    console.error(error);
+    uiStore.error(`Не удалось открыть заказ #${id}`);
+  } finally {
+    const { order, ...rest } = route.query;
+    router.replace({ query: rest });
+  }
+};
+
 onMounted(() => {
   fetchOrders();
+  openOrderFromQuery();
   if (import.meta.client) {
     window.addEventListener("resize", updateTableHeight);
     if (typeof ResizeObserver !== "undefined") {
@@ -537,11 +559,11 @@ onUnmounted(() => {
     <!-- Фиолетовая шапка: заголовок + кнопки сверху, ниже сетка фильтров.
          Сетка сама перестраивается: 5 колонок на широком экране, 3 на
          планшете, на телефоне поиск во всю ширину и селекты по два в ряд -->
-    <div class="header-card mb-3 p-3 rounded-4 shadow-sm text-white glass-header orders-hero">
+    <div class="header-card mb-3 p-3 rounded-4 shadow-sm bg-white orders-hero">
       <div class="d-flex align-items-center gap-2 mb-3">
         <div class="me-auto min-w-0">
           <h1 class="h4 mb-0 fw-bold">Заказы</h1>
-          <p class="mb-0 opacity-75 small">Управление продажами</p>
+          <p class="mb-0 text-muted small">Управление продажами</p>
         </div>
         <button
           @click="showAdvancedFilters = !showAdvancedFilters"
@@ -586,6 +608,7 @@ onUnmounted(() => {
             <option value="" class="text-dark">Все оплаты</option>
             <option value="pending" class="text-dark">⏳ Ожидает</option>
             <option value="paid" class="text-dark">✅ Оплачено</option>
+            <option value="partial" class="text-dark">🟠 Частично</option>
             <option value="failed" class="text-dark">❌ Ошибка</option>
           </select>
         </div>
@@ -690,7 +713,7 @@ onUnmounted(() => {
       <div
         v-else
         ref="tableWrap"
-        class="table-responsive-cards"
+        class="orders-list"
         :class="{ 'is-refetching': isLoading }"
         :style="{ minHeight: tableHeightStyle, maxHeight: tableHeightStyle, overflowY: 'auto', background: '#f8fafc' }"
       >
@@ -708,11 +731,12 @@ onUnmounted(() => {
           <tbody>
             <tr
               v-for="order in orders.data"
+              :data-status="order.status"
               :key="order.id"
               class="transaction-row"
               @click="openOrderModal(order)"
             >
-              <td class="ps-4" data-label="№ Заказа">
+              <td class="ps-lg-4 oc-num">
                 <div class="d-flex align-items-center">
                   <div
                     class="order-idx text-muted me-3 small font-monospace d-none d-lg-block"
@@ -723,13 +747,17 @@ onUnmounted(() => {
                     <div class="fw-bold text-dark">
                       {{ order.order_number }}
                     </div>
+                    <div class="oc-meta d-lg-none">{{ formatDate(order.created_at) }}</div>
+                    <div v-if="order.user?.name || order.user?.phone" class="oc-meta d-lg-none">
+                      <i class="bi bi-person me-1"></i>{{ [order.user?.name, order.user?.phone].filter(Boolean).join(" · ") }}
+                    </div>
                     <span v-if="order.is_debt" class="badge-mini debt">
                       <i class="bi bi-person-exclamation"></i> С ДОЛГОМ
                     </span>
                   </div>
                 </div>
               </td>
-              <td data-label="Статус" @click.stop>
+              <td class="oc-status" @click.stop>
                 <div class="dropdown quick-status-dropdown">
                   <button
                     type="button"
@@ -763,7 +791,7 @@ onUnmounted(() => {
                   </ul>
                 </div>
               </td>
-              <td data-label="Оплата" @click.stop>
+              <td class="oc-pay" @click.stop>
                 <div class="dropdown quick-status-dropdown">
                   <button
                     type="button"
@@ -782,7 +810,9 @@ onUnmounted(() => {
                         :class="
                           order.payment_status === 'paid'
                             ? 'bi bi-check-circle-fill text-success'
-                            : 'bi bi-dash-circle text-warning'
+                            : order.payment_status === 'partial'
+                              ? 'bi bi-circle-half text-warning'
+                              : 'bi bi-dash-circle text-warning'
                         "
                       ></i>
                       <span class="small fw-bold">{{
@@ -817,9 +847,9 @@ onUnmounted(() => {
                   </div>
                 </div>
               </td>
-              <td data-label="Сумма">
+              <td class="oc-sum">
                 <div
-                  class="fw-bold text-dark font-monospace text-end text-lg-start"
+                  class="fw-bold text-dark text-end text-lg-start text-nowrap"
                 >
                   <div>{{ formatPrice(order.total) }}</div>
                   <div
@@ -831,30 +861,30 @@ onUnmounted(() => {
                   </div>
                 </div>
               </td>
-              <td data-label="Дата" class="text-muted small">
+              <td class="oc-date text-muted small">
                 {{ formatDate(order.created_at) }}
               </td>
-              <td class="text-end pe-4 mobile-actions">
+              <td class="text-end pe-lg-4 oc-actions">
                 <button
                   @click.stop="downloadOrderInvoice(order.id)"
-                  class="btn btn-sm btn-light rounded-circle shadow-sm p-1 px-2 border ms-1"
+                  class="btn btn-sm btn-light border oc-btn ms-lg-1"
                   title="Скачать накладную"
                 >
-                  <i class="bi bi-file-earmark-pdf text-danger"></i>
+                  <i class="bi bi-file-earmark-pdf text-danger"></i><span class="d-lg-none ms-1">Накладная</span>
                 </button>
                 <button
                   @click.stop="printReceipt(order.id, 'thermal')"
-                  class="btn btn-sm btn-light rounded-circle shadow-sm p-1 px-2 border ms-1"
+                  class="btn btn-sm btn-light border oc-btn ms-lg-1"
                   title="Печать чека (80мм)"
                 >
-                  <i class="bi bi-printer text-success"></i>
+                  <i class="bi bi-printer text-success"></i><span class="d-lg-none ms-1">Чек</span>
                 </button>
                 <button
                   @click.stop="openOrderModal(order)"
-                  class="btn btn-sm btn-light rounded-circle shadow-sm p-1 px-2 border ms-1"
+                  class="btn btn-sm btn-light border oc-btn ms-lg-1"
                   title="Подробнее"
                 >
-                  <i class="bi bi-eye text-primary"></i>
+                  <i class="bi bi-eye text-primary"></i><span class="d-lg-none ms-1">Открыть</span>
                 </button>
               </td>
             </tr>
@@ -866,7 +896,7 @@ onUnmounted(() => {
     
     <div
       v-if="orders.last_page > 1"
-      class="d-flex justify-content-between align-items-center mt-4 px-2"
+      class="d-flex flex-wrap gap-2 justify-content-between align-items-center mt-3 px-2"
     >
       <div class="small fw-semi-bold text-muted">
         Показано
@@ -909,340 +939,211 @@ onUnmounted(() => {
     <UiBaseModal
       v-if="selectedOrder"
       :show="isModalOpen"
-      :title="'Детали заказа ' + selectedOrder.order_number"
+      :title="selectedOrder.order_number"
       size="lg"
       @close="closeOrderModal"
     >
-      <div class="modal-body-scrollable">
-        <div class="row g-4 mb-4">
-          <div class="col-md-6">
-            <div class="status-edit-card p-3 rounded-4 border bg-light">
-              <label class="form-label text-muted small fw-bold mb-2"
-                >СТАТУС ЗАКАЗА</label
-              >
-              <select
-                v-model="selectedOrder.status"
-                class="form-select border-0 shadow-sm rounded-3 mb-2"
-                :disabled="!canEditOrders"
-              >
-                <option value="pending">⏳ Ожидает</option>
-                <option value="processing">🛠️ В обработке</option>
-                <option value="shipped">🚚 Отправлен</option>
-                <option value="delivered">✅ Доставлен</option>
-                <option value="cancelled">❌ Отменен</option>
-                <option value="refunded">↩️ Возврат</option>
-              </select>
-              <div class="text-muted" style="font-size: 0.75rem">
-                <i class="bi bi-info-circle me-1"></i>
-                Отмена или возврат автоматически возвращают товар на склад.
-              </div>
-            </div>
-          </div>
-          <div class="col-md-6">
-            <div class="status-edit-card p-3 rounded-4 border bg-light">
-              <label class="form-label text-muted small fw-bold mb-2"
-                >ОПЛАТА</label
-              >
-              <select
-                v-model="selectedOrder.payment_status"
-                class="form-select border-0 shadow-sm rounded-3"
-                :disabled="!canEditOrders || bankPaymentLocked"
-              >
-                <option value="pending">⏳ Ожидает</option>
-                <option value="paid">✅ Оплачено</option>
-                <option value="failed">❌ Ошибка</option>
-              </select>
-
-              <label class="form-label text-muted small fw-bold mb-2 mt-3"
-                >СПОСОБ ОПЛАТЫ</label
-              >
-              <select
-                v-model="selectedOrder.payment_method"
-                class="form-select border-0 shadow-sm rounded-3"
-                :disabled="!canEditOrders || selectedOrder.paid_by_bank"
-              >
-                <option :value="null">Не указан</option>
-                <option value="cash">🚚 Оплата при получении</option>
-                <option value="transfer">🏦 Перевод / MBank</option>
-                <!-- QR ставит только банк: вручную выбрать нельзя, но
-                     показываем, чтобы у таких заказов поле не было пустым -->
-                <option
-                  v-for="m in BANK_PAYMENT_METHODS"
-                  :key="m"
-                  :value="m"
-                  disabled
-                  v-show="selectedOrder.payment_method === m"
-                >
-                  📱 {{ getPaymentMethodText(m) }}
-                </option>
-              </select>
-              <div
-                v-if="bankPaymentLocked"
-                class="text-success mt-2"
-                style="font-size: 0.75rem"
-              >
-                <i class="bi bi-bank me-1"></i>
-                Оплачено через банк (QR GoPay) — изменить нельзя. Для
-                возврата денег отмените заказ.
-              </div>
-              <div
-                v-else-if="selectedOrder.paid_by_bank"
-                class="text-warning mt-2"
-                style="font-size: 0.75rem"
-              >
-                <i class="bi bi-exclamation-triangle me-1"></i>
-                Банк подтвердил оплату, но статус снят вручную — отметьте
-                «Оплачено».
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <div class="luxury-card-inner mb-4 overflow-hidden rounded-4 border">
-          <div
-            class="p-3 bg-light border-bottom d-flex justify-content-between align-items-center"
-          >
-            <h6 class="fw-bold mb-0">Состав заказа</h6>
-            <span class="badge bg-primary-subtle text-primary rounded-pill px-3"
-              >{{ selectedOrder.items?.length }} поз.</span
+      <div class="modal-body-scrollable om">
+        <div class="om-fields">
+          <label class="om-field">
+            <span class="om-label">Статус заказа</span>
+            <select v-model="selectedOrder.status" class="form-select" :disabled="!canEditOrders">
+              <option value="pending">Ожидает</option>
+              <option value="processing">В обработке</option>
+              <option value="shipped">Отправлен</option>
+              <option value="delivered">Доставлен</option>
+              <option value="cancelled">Отменен</option>
+              <option value="refunded">Возврат</option>
+            </select>
+          </label>
+          <label class="om-field">
+            <span class="om-label">Оплата</span>
+            <select
+              v-model="selectedOrder.payment_status"
+              class="form-select"
+              :disabled="!canEditOrders || bankPaymentLocked"
             >
-          </div>
-          <div class="table-responsive">
-            <table class="table table-sm align-middle mb-0">
-              <thead class="bg-light small">
-                <tr>
-                  <th class="ps-3 py-2">Товар</th>
-                  <th class="text-center">Кол-во</th>
-                  <th class="text-center">Возврат</th>
-                  <th class="text-end pe-3">Сумма</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr v-for="item in selectedOrder.items" :key="item.id">
-                  <td class="ps-3 py-2">
-                    <div class="small fw-bold">
-                      {{ item.product_name || "Товар #" + item.product_id }}
-                    </div>
-                    <div class="text-muted" style="font-size: 0.75rem">
-                      {{ formatPrice(item.price) }} / шт.
-                    </div>
-                  </td>
-                  <td class="text-center small">{{ item.quantity }}</td>
-                  <td class="text-center small text-danger fw-bold">
-                    <span v-if="item.refunded_quantity > 0"
-                      >-{{ item.refunded_quantity }}</span
-                    >
-                    <span v-else>-</span>
-                  </td>
-                  <td class="text-end pe-3 small fw-bold">
-                    {{ formatPrice(item.total) }}
-                  </td>
-                </tr>
-              </tbody>
-              <tfoot class="border-top bg-light-subtle">
-                <tr>
-                  <td colspan="3" class="text-end fw-bold py-3 small">
-                    ИТОГО:
-                  </td>
-                  <td class="text-end pe-3 py-3 fw-bold text-primary">
-                    {{ formatPrice(selectedOrder.total) }}
-                  </td>
-                </tr>
-              </tfoot>
-            </table>
-          </div>
+              <option value="pending">Ожидает</option>
+              <option value="paid">Оплачено</option>
+              <option value="partial">Частично</option>
+              <option value="failed">Ошибка</option>
+            </select>
+          </label>
+          <label class="om-field om-wide">
+            <span class="om-label">Способ оплаты</span>
+            <select
+              v-model="selectedOrder.payment_method"
+              class="form-select"
+              :disabled="!canEditOrders || selectedOrder.paid_by_bank"
+            >
+              <option :value="null">Не указан</option>
+              <option value="cash">Оплата при получении</option>
+              <option value="transfer">Перевод / MBank</option>
+              <!-- QR ставит только банк: вручную выбрать нельзя, но
+                   показываем, чтобы у таких заказов поле не было пустым -->
+              <option
+                v-for="m in BANK_PAYMENT_METHODS"
+                :key="m"
+                :value="m"
+                disabled
+                v-show="selectedOrder.payment_method === m"
+              >
+                {{ getPaymentMethodText(m) }}
+              </option>
+            </select>
+          </label>
         </div>
-
-        
+        <div v-if="bankPaymentLocked" class="om-hint text-success">
+          <i class="bi bi-bank me-1"></i>
+          Оплачено через банк (QR GoPay) — изменить нельзя. Для возврата денег отмените заказ.
+        </div>
+        <div v-else-if="selectedOrder.paid_by_bank" class="om-hint text-warning">
+          <i class="bi bi-exclamation-triangle me-1"></i>
+          Банк подтвердил оплату, но статус снят вручную — отметьте «Оплачено».
+        </div>
         <div
-          v-if="selectedOrder.is_debt"
-          class="debt-box p-4 rounded-4 mb-4 border border-danger-subtle bg-danger-subtle bg-opacity-10"
+          v-if="selectedOrder.status === 'cancelled' || selectedOrder.status === 'refunded'"
+          class="om-hint text-muted"
         >
-          <div class="d-flex align-items-center mb-3">
-            <div
-              class="stat-icon-mini bg-danger text-white me-2 d-flex align-items-center justify-content-center"
-              style="width: 32px; height: 32px; border-radius: 8px"
-            >
-              <i class="bi bi-person-exclamation"></i>
-            </div>
-            <h6 class="fw-bold mb-0 text-danger">Задолженность</h6>
-          </div>
-          <div class="row g-3 text-center">
-            <div class="col-6 col-md-3 border-end">
-              <div class="small text-muted mb-1">Аванс</div>
-              <div class="fw-bold">
-                {{ formatPrice(selectedOrder.initial_payment) }}
-              </div>
-            </div>
-            <div class="col-6 col-md-3 border-end">
-              <div class="small text-muted mb-1">Выплачено</div>
-              <div class="fw-bold text-success">
-                {{ formatPrice(selectedOrder.paid_amount) }}
-              </div>
-            </div>
-            <div class="col-6 col-md-3 border-end">
-              <div class="small text-muted mb-1">Долг</div>
-              <div class="fw-bold text-danger">
-                {{ formatPrice(selectedOrder.remaining_amount) }}
-              </div>
-            </div>
-            <div class="col-6 col-md-3">
-              <div class="small text-muted mb-1">Срок</div>
-              <div
-                class="fw-bold"
-                :class="{ 'text-danger': isOverdue(selectedOrder.due_date) }"
-              >
-                {{
-                  selectedOrder.due_date
-                    ? new Date(selectedOrder.due_date).toLocaleDateString()
-                    : "—"
-                }}
-              </div>
-            </div>
-          </div>
+          <i class="bi bi-info-circle me-1"></i>
+          Отмена или возврат автоматически возвращают товар на склад.
         </div>
 
-        <div class="row g-4 mt-2">
-          <div class="col-md-6">
-            <h6
-              class="fw-bold mb-2 px-1 py-1 border-start border-primary border-4 ms-1"
-            >
-              Адрес доставки
-            </h6>
-            <div class="p-3 bg-white border shadow-sm rounded-4 h-100">
-              <div class="fw-bold mb-1 text-dark">
-                <NuxtLink
-                  v-if="selectedOrder.user?.id"
-                  :to="`/admin/users/${selectedOrder.user.id}`"
-                  class="btn btn-sm btn-outline-primary rounded-pill fw-bold px-3"
-                  title="Открыть страницу клиента"
-                  @click="isModalOpen = false"
-                >
-                  <i class="bi bi-person me-2"></i
-                  >{{ orderClient.name || "Клиент" }}
-                  <i class="bi bi-box-arrow-up-right ms-2 small"></i>
-                </NuxtLink>
-                <template v-else>
-                  <i class="bi bi-person me-2"></i
-                  >{{ orderClient.name || "Клиент не указан" }}
-                </template>
-              </div>
-              <div class="small fw-bold mb-2">
-                <i class="bi bi-telephone me-2 text-primary"></i>
-                <a
-                  v-if="orderClient.phone"
-                  :href="'tel:' + orderClient.phone"
-                  class="text-decoration-none"
-                  >{{ orderClient.phone }}</a
-                >
-                <span v-else class="text-muted">Телефон не указан</span>
-              </div>
-              <template v-if="selectedOrder.shipping_address">
-                <div
-                  v-if="selectedOrder.shipping_address.address_line_1"
-                  class="text-muted small mb-2"
-                >
-                  <i class="bi bi-geo-alt me-2"></i
-                  >{{ selectedOrder.shipping_address.address_line_1 }}
-                </div>
-                <div
-                  v-if="selectedOrder.shipping_address.city"
-                  class="text-muted small mb-2"
-                >
-                  <i class="bi bi-building me-2"></i
-                  >{{ selectedOrder.shipping_address.city }}
-                </div>
-                <div
-                  v-if="orderRecipient"
-                  class="text-muted small border-top pt-2"
-                >
-                  Получатель: {{ orderRecipient }}
-                </div>
-              </template>
-              <div v-else class="text-muted small">Адрес не указан</div>
+        <section class="om-box">
+          <h6 class="om-title">Товары · {{ selectedOrder.items?.length || 0 }}</h6>
+          <div v-for="item in selectedOrder.items" :key="item.id" class="om-item">
+            <div class="om-item-name">{{ item.product_name || "Товар #" + item.product_id }}</div>
+            <div class="om-row">
+              <span class="om-muted">
+                {{ formatQty(item.quantity) }} {{ item.unit || "шт" }} × {{ formatPrice(item.price) }}
+              </span>
+              <b class="text-nowrap">{{ formatPrice(item.total) }}</b>
+            </div>
+            <div v-if="item.refunded_quantity > 0" class="om-refund">
+              Возвращено: {{ formatQty(item.refunded_quantity) }}
             </div>
           </div>
-          <div class="col-md-6">
-            <h6
-              class="fw-bold mb-2 px-1 py-1 border-start border-warning border-4 ms-1"
-            >
-              Комментарий
-            </h6>
-            <div
-              class="p-3 bg-white border shadow-sm rounded-4 h-100 small text-muted"
-            >
-              {{ selectedOrder.notes || "Нет примечаний от клиента." }}
+          <div class="om-row om-total">
+            <span>Итого</span>
+            <span class="text-nowrap">{{ formatPrice(selectedOrder.total) }}</span>
+          </div>
+        </section>
+
+        <section v-if="selectedOrder.is_debt" class="om-box om-debt">
+          <h6 class="om-title text-danger">Задолженность</h6>
+          <div class="om-debt-grid">
+            <div>
+              <div class="om-muted">Аванс</div>
+              <b>{{ formatPrice(selectedOrder.initial_payment) }}</b>
+            </div>
+            <div>
+              <div class="om-muted">Выплачено</div>
+              <b class="text-success">{{ formatPrice(selectedOrder.paid_amount) }}</b>
+            </div>
+            <div>
+              <div class="om-muted">Долг</div>
+              <b class="text-danger">{{ formatPrice(selectedOrder.remaining_amount) }}</b>
+            </div>
+            <div>
+              <div class="om-muted">Срок</div>
+              <b :class="{ 'text-danger': isOverdue(selectedOrder.due_date) }">
+                {{ selectedOrder.due_date ? new Date(selectedOrder.due_date).toLocaleDateString() : "—" }}
+              </b>
             </div>
           </div>
-        </div>
+        </section>
+
+        <section class="om-box">
+          <h6 class="om-title">Покупатель и доставка</h6>
+          <NuxtLink
+            v-if="selectedOrder.user?.id"
+            :to="`/admin/users/${selectedOrder.user.id}`"
+            class="om-line om-link"
+            title="Открыть страницу клиента"
+            @click="isModalOpen = false"
+          >
+            <i class="bi bi-person"></i>
+            <span>{{ orderClient.name || "Клиент" }}</span>
+            <i class="bi bi-chevron-right ms-auto"></i>
+          </NuxtLink>
+          <div v-else class="om-line">
+            <i class="bi bi-person"></i><span>{{ orderClient.name || "Клиент не указан" }}</span>
+          </div>
+          <a v-if="orderClient.phone" :href="'tel:' + orderClient.phone" class="om-line om-link">
+            <i class="bi bi-telephone"></i><span>{{ orderClient.phone }}</span>
+          </a>
+          <div v-else class="om-line om-muted">
+            <i class="bi bi-telephone"></i><span>Телефон не указан</span>
+          </div>
+          <div class="om-line">
+            <i class="bi bi-geo-alt"></i>
+            <span>
+              {{
+                [selectedOrder.shipping_address?.address_line_1, selectedOrder.shipping_address?.city]
+                  .filter(Boolean)
+                  .join(", ") || "Адрес не указан"
+              }}
+            </span>
+          </div>
+          <div v-if="selectedOrder.shipping_address && orderRecipient" class="om-muted">
+            Получатель: {{ orderRecipient }}
+          </div>
+        </section>
+
+        <section v-if="selectedOrder.notes" class="om-box">
+          <h6 class="om-title">Комментарий</h6>
+          <div class="om-notes">{{ selectedOrder.notes }}</div>
+        </section>
       </div>
 
       <template #footer>
-        <div
-          class="d-flex justify-content-between gap-2 w-100 align-items-center"
-        >
-          <div class="d-flex gap-2">
+        <div class="om-foot">
+          <button
+            class="btn btn-outline-success om-btn"
+            @click="printReceipt(selectedOrder.id, 'thermal')"
+            title="Печать чека (как на кассе)"
+          >
+            <i class="bi bi-printer me-2"></i>Чек
+          </button>
+          <div v-if="canEditOrders" class="dropdown om-return">
             <button
-              class="btn btn-outline-success rounded-pill px-3 fw-bold"
-              @click="printReceipt(selectedOrder.id, 'thermal')"
-              title="Печать чека (как на кассе)"
+              class="btn btn-outline-danger om-btn w-100 dropdown-toggle"
+              type="button"
+              data-bs-toggle="dropdown"
+              aria-expanded="false"
             >
-              <i class="bi bi-printer me-2"></i>Чек
+              <i class="bi bi-arrow-return-left me-2"></i>Возврат
             </button>
-            <div v-if="canEditOrders" class="dropdown">
-              <button
-                class="btn btn-outline-danger rounded-pill px-3 fw-bold dropdown-toggle"
-                type="button"
-                data-bs-toggle="dropdown"
-                aria-expanded="false"
-              >
-                <i class="bi bi-arrow-return-left me-2"></i>Возврат
-              </button>
-              <ul class="dropdown-menu">
-                <li>
-                  <a
-                    class="dropdown-item"
-                    href="#"
-                    @click.prevent="openPartialReturnModal"
-                    >Частичный возврат (поштучно)</a
-                  >
-                </li>
-                <li><hr class="dropdown-divider" /></li>
-                <li>
-                  <a
-                    class="dropdown-item text-danger"
-                    href="#"
-                    @click.prevent="
-                      selectedOrder.status = 'refunded';
-                      updateOrderStatus();
-                    "
-                    >Полный возврат заказа</a
-                  >
-                </li>
-              </ul>
-            </div>
+            <ul class="dropdown-menu">
+              <li>
+                <a class="dropdown-item" href="#" @click.prevent="openPartialReturnModal"
+                  >Частичный возврат (поштучно)</a
+                >
+              </li>
+              <li><hr class="dropdown-divider" /></li>
+              <li>
+                <a
+                  class="dropdown-item text-danger"
+                  href="#"
+                  @click.prevent="
+                    selectedOrder.status = 'refunded';
+                    updateOrderStatus();
+                  "
+                  >Полный возврат заказа</a
+                >
+              </li>
+            </ul>
           </div>
-
-          <div class="d-flex gap-2">
-            <button
-              class="btn btn-light rounded-pill px-4 fw-bold"
-              @click="closeOrderModal"
-            >
-              Закрыть
-            </button>
-            <button
-              v-if="canEditOrders"
-              class="btn btn-primary rounded-pill px-4 fw-bold shadow-sm"
-              :disabled="isUpdating"
-              @click="updateOrderStatus"
-            >
-              <span
-                v-if="isUpdating"
-                class="spinner-border spinner-border-sm me-2"
-              ></span>
-              {{ isUpdating ? "Сохранение..." : "Сохранить" }}
-            </button>
-          </div>
+          <button class="btn btn-light om-btn om-close" @click="closeOrderModal">Закрыть</button>
+          <button
+            v-if="canEditOrders"
+            class="btn btn-primary om-btn om-save"
+            :disabled="isUpdating"
+            @click="updateOrderStatus"
+          >
+            <span v-if="isUpdating" class="spinner-border spinner-border-sm me-2"></span>
+            {{ isUpdating ? "Сохранение..." : "Сохранить" }}
+          </button>
         </div>
       </template>
     </UiBaseModal>
@@ -1323,14 +1224,10 @@ onUnmounted(() => {
 }
 
 /* Фоновая подгрузка (новый заказ по WS): строки остаются, но приглушены */
-.table-responsive-cards.is-refetching tbody {
+.orders-list.is-refetching tbody {
   opacity: 0.5;
   pointer-events: none;
   transition: opacity 0.15s;
-}
-
-.glass-header {
-  background: linear-gradient(135deg, #4f46e5 0%, #3730a3 100%);
 }
 
 .luxury-table-card {
@@ -1479,20 +1376,19 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   min-width: 0;
-  height: 42px;
+  height: 44px;
   border-radius: 12px;
-  background: rgba(255, 255, 255, 0.12);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  transition: background 0.15s, border-color 0.15s;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  transition: border-color 0.15s;
 }
 .search-pill:focus-within {
-  background: rgba(255, 255, 255, 0.2);
-  border-color: rgba(255, 255, 255, 0.45);
+  border-color: #2563eb;
 }
 .search-pill > i {
   position: absolute;
   left: 12px;
-  opacity: 0.65;
+  color: #94a3b8;
   pointer-events: none;
   font-size: 0.875rem;
 }
@@ -1503,19 +1399,9 @@ onUnmounted(() => {
   padding-left: 34px;
   border: 0;
   background-color: transparent;
-  color: #fff;
+  color: #0f172a;
   box-shadow: none !important;
   font-size: 0.875rem;
-}
-.search-pill .form-control::placeholder {
-  color: rgba(255, 255, 255, 0.65);
-}
-/* Белая стрелка у select на тёмном фоне */
-.search-pill .form-select {
-  background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3e%3cpath fill='none' stroke='%23ffffff' stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='m2 5 6 6 6-6'/%3e%3c/svg%3e");
-  background-repeat: no-repeat;
-  background-position: right 0.6rem center;
-  background-size: 12px 10px;
 }
 .hero-ico {
   position: relative;
@@ -1533,7 +1419,8 @@ onUnmounted(() => {
   }
 }
 .hero-ico.active {
-  background: rgba(255, 255, 255, 0.28);
+  background: #dbeafe;
+  color: #1d4ed8;
 }
 .hero-dot {
   position: absolute;
@@ -1594,26 +1481,89 @@ onUnmounted(() => {
     transform: translateY(0);
   }
 }
-.placeholder-white::placeholder {
-  color: rgba(255, 255, 255, 0.7);
-}
-
 .btn-white-glass {
-  background: rgba(255, 255, 255, 0.1);
-  color: white;
+  background: #f1f5f9;
+  color: #0f172a;
   border: none;
-  width: 40px;
-  height: 40px;
   display: flex;
   align-items: center;
   justify-content: center;
-  transition: 0.3s; transition-property: background, background-color, border-color, box-shadow, color, opacity, transform;
 }
 .btn-white-glass:hover {
-  background: rgba(255, 255, 255, 0.2);
-  color: #fff;
+  background: #e2e8f0;
 }
 
+.oc-btn {
+  min-width: 34px;
+  border-radius: 999px;
+}
+
+/* Телефон и планшет: вместо таблицы — карточки заказов */
+@media (max-width: 991.98px) {
+  .luxury-table-card {
+    background: transparent;
+    border: 0 !important;
+    box-shadow: none !important;
+    overflow: visible !important;
+  }
+  /* высота и прокрутка заданы инлайном для десктопной таблицы */
+  .orders-list {
+    min-height: 0 !important;
+    max-height: none !important;
+    overflow: visible !important;
+    background: transparent !important;
+  }
+  .orders-list table,
+  .orders-list tbody {
+    display: block;
+  }
+  .orders-list thead,
+  .orders-list .oc-date {
+    display: none;
+  }
+  .orders-list tr {
+    display: grid;
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+    grid-template-areas:
+      "num sum"
+      "status pay"
+      "actions actions";
+    gap: 12px;
+    margin-bottom: 12px;
+    padding: 16px;
+    background: #fff;
+    border-radius: 20px;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+  }
+  .orders-list td {
+    display: block;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+  .oc-num { grid-area: num; overflow-wrap: anywhere; }
+  .oc-sum { grid-area: sum; font-size: 1.15rem; }
+  .oc-status { grid-area: status; align-self: start; }
+  .oc-pay { grid-area: pay; text-align: right; }
+  .oc-meta {
+    font-size: 0.8rem;
+    color: #64748b;
+  }
+  .orders-list .oc-actions {
+    grid-area: actions;
+    display: flex;
+    gap: 8px;
+    padding-top: 12px;
+    border-top: 1px solid #e2e8f0;
+  }
+  .oc-btn {
+    flex: 1 1 auto;
+    min-height: 44px;
+    white-space: nowrap;
+  }
+}
 
 .modal-body-scrollable {
   scrollbar-width: none; 
@@ -1621,5 +1571,130 @@ onUnmounted(() => {
 }
 .modal-body-scrollable::-webkit-scrollbar {
   display: none; 
+}
+
+/* ── Окно заказа ── */
+.om {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.om-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.om-wide {
+  grid-column: 1 / -1;
+}
+.om-field .form-select {
+  min-height: 44px;
+  border-radius: 12px;
+}
+.om-label,
+.om-muted {
+  display: block;
+  font-size: 0.8rem;
+  color: #64748b;
+}
+.om-label {
+  margin-bottom: 4px;
+  font-weight: 600;
+}
+.om-hint {
+  font-size: 0.8rem;
+}
+.om-box {
+  padding: 14px;
+  border: 1px solid #e2e8f0;
+  border-radius: 16px;
+}
+.om-title {
+  margin-bottom: 10px;
+  font-weight: 700;
+}
+.om-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+}
+.om-item {
+  padding: 8px 0;
+  border-bottom: 1px solid #f1f5f9;
+}
+.om-item-name {
+  font-weight: 600;
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
+}
+.om-refund {
+  font-size: 0.8rem;
+  color: #dc2626;
+  font-weight: 600;
+}
+.om-total {
+  padding-top: 12px;
+  font-size: 1.2rem;
+  font-weight: 800;
+}
+.om-debt {
+  background: #fef2f2;
+  border-color: #fecaca;
+}
+.om-debt-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.om-line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+  color: #0f172a;
+  overflow-wrap: anywhere;
+}
+.om-line > .bi:first-child {
+  color: #94a3b8;
+}
+.om-link {
+  text-decoration: none;
+  color: #2563eb;
+  font-weight: 600;
+}
+.om-notes {
+  font-size: 0.9rem;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.om-foot {
+  display: flex;
+  gap: 8px;
+  width: 100%;
+}
+.om-btn {
+  min-height: 44px;
+  border-radius: 999px;
+  font-weight: 700;
+  white-space: nowrap;
+  padding-inline: 20px;
+}
+.om-close {
+  margin-left: auto;
+}
+@media (max-width: 575.98px) {
+  .om-foot {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  /* на телефоне окно закрывается крестиком */
+  .om-close {
+    display: none;
+  }
+  .om-save {
+    grid-column: 1 / -1;
+    order: 1;
+  }
 }
 </style>

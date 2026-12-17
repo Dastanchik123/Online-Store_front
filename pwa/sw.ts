@@ -41,7 +41,7 @@ clientsClaim();
 // Разделы персонала, оплаты и входа — только сеть: в кассе, админке и на
 // оплате устаревшая страница хуже, чем честное «нет подключения».
 const NETWORK_ONLY_PAGES =
-  /^\/(admin|cashier|purchaser|self-service|tsd|auth|checkout|receipt|order-tracking)(\/|$)/;
+  /^\/(admin|cashier|purchaser|self-service|tsd|auth|checkout|receipt)(\/|$)/;
 // Служебное, что не является страницами приложения
 const NOT_APP_PAGES =
   /^\/(api|broadcasting|sanctum|storage|__sitemap__)(\/|$)|^\/(sitemap\.xml|robots\.txt|label-editor\.html)$/;

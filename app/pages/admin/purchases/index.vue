@@ -116,6 +116,7 @@ watch(
 const form = ref({
   supplier_id: "",
   paid_amount: 0,
+  payment_method: "cash",
   items: [],
 });
 const editingPurchaseId = ref(null);
@@ -145,7 +146,7 @@ const restoreDraftFromStorage = () => {
     if (!raw) return;
     const draft = JSON.parse(raw);
     if (draft && (draft.items?.length || draft.supplier_id)) {
-      form.value = { supplier_id: "", paid_amount: 0, items: [], ...draft };
+      form.value = { supplier_id: "", paid_amount: 0, payment_method: "cash", items: [], ...draft };
       activeTab.value = "create";
       uiStore.success("Восстановлен несохранённый черновик приёма товара");
     }
@@ -257,8 +258,7 @@ const paymentForm = ref({
 
 const openPaymentModal = (purchase) => {
   selectedPurchaseForPayment.value = purchase;
-  paymentForm.value.amount =
-    purchase.total_amount - (purchase.paid_amount || 0);
+  paymentForm.value.amount = purchaseDebt(purchase);
   showPaymentModal.value = true;
 };
 
@@ -324,9 +324,9 @@ const isProductSaving = ref(false);
 
 const filteredSuppliers = computed(() => {
   if (!supplierSearch.value) return suppliers.value;
-  return suppliers.value.filter((s) =>
-    s.name.toLowerCase().includes(supplierSearch.value.toLowerCase()),
-  );
+  const q = normalizeSearchText(supplierSearch.value);
+  const direct = suppliers.value.filter((s) => normalizeSearchText(s.name).includes(q));
+  return direct.length ? direct : fuzzyFilter(suppliers.value, q);
 });
 
 const handleQuickAddSupplier = async () => {
@@ -575,13 +575,24 @@ const handleQtyKeydown = (e, index) => {
   qtySession.typed += e.key;
 };
 
-const addItem = (product) => {
+// Камера телефона: сканируем подряд. Поле количества не фокусируем, иначе после
+// каждого скана выезжает клавиатура и закрывает камеру.
+const cameraScanRef = ref(null);
+const cameraStatus = ref("");
+
+const handleCameraScan = (code) => {
+  if (isPurchasesModalOpen()) return;
+  cameraStatus.value = "";
+  addItemByBarcode(code, { fromCamera: true });
+};
+
+const addItem = (product, { focus = true } = {}) => {
   const existingIndex = form.value.items.findIndex(
     (i) => i.product_id === product.id,
   );
   if (existingIndex !== -1) {
     form.value.items[existingIndex].quantity++;
-    focusQuantityInput(existingIndex);
+    if (focus) focusQuantityInput(existingIndex);
   } else {
     const isPackage = !!product.package_unit;
     const unitBuyPrice = parseFloat(product.purchase_price || product.price || 0);
@@ -601,6 +612,8 @@ const addItem = (product) => {
       quantity: 1,
       buy_price: isPackage ? packageBuyPrice : unitBuyPrice,
       sale_price: isPackage ? packageSalePrice : unitSalePrice,
+      // Цена со скидки из карточки — только подсказка: в закупке её не меняем
+      promo_price: parseFloat(product.sale_price || 0) || null,
       // "Карманы" для обеих цен — переключение шт/уп не теряет введённое
       // вручную значение (см. toggleItemPackageMode).
       unit_buy_price: unitBuyPrice,
@@ -615,7 +628,7 @@ const addItem = (product) => {
       // (так же, как на кассе): безопаснее для типового случая "пришла коробка".
       is_package: isPackage,
     });
-    focusQuantityInput(form.value.items.length - 1);
+    if (focus) focusQuantityInput(form.value.items.length - 1);
   }
 };
 
@@ -645,7 +658,7 @@ const removeItem = (index) => {
   Object.keys(selectedItems).forEach((key) => delete selectedItems[key]);
 };
 
-const addItemByBarcode = async (code) => {
+const addItemByBarcode = async (code, { fromCamera = false } = {}) => {
   if (isBarcodeLookup.value) return;
   isBarcodeLookup.value = true;
   try {
@@ -660,11 +673,16 @@ const addItemByBarcode = async (code) => {
 
     if (!match) {
       uiStore.info(`Товар со штрих-кодом «${code}» не найден — создайте новый`);
+      cameraScanRef.value?.close();
       await openAddProductModal();
       newProductForm.value.sku = code;
       return;
     }
-    addItem(match);
+    addItem(match, { focus: !fromCamera });
+    if (fromCamera) {
+      const row = form.value.items.find((i) => i.product_id === match.id);
+      cameraStatus.value = `${match.name} — ${row?.quantity}`;
+    }
   } catch (e) {
     uiStore.error("Не удалось найти товар по штрих-коду");
   } finally {
@@ -679,6 +697,28 @@ const totalAmount = computed(() => {
   );
 });
 
+// Проверка цен в строке приёма: продажа ниже закупки (убыток с каждой единицы),
+// нулевые или пустые цены. Пустая строка — всё в порядке.
+const itemPriceProblem = (item) => {
+  const buy = Number(item.buy_price) || 0;
+  const sale = Number(item.sale_price) || 0;
+  if (buy <= 0) return "Не указана цена закупки";
+  if (sale <= 0) return "Не указана цена продажи";
+  if (sale < buy) {
+    const loss = Math.round((buy - sale) * 100) / 100;
+    return `Продажа ниже закупки на ${loss.toLocaleString("ru-RU")} сом — убыток`;
+  }
+  return "";
+};
+
+// Новая цена продажи оказалась не выше цены со скидкой — сервер снял скидку
+const warnPromoReset = (saved) => {
+  const names = saved?.promo_reset;
+  if (Array.isArray(names) && names.length) {
+    uiStore.error(`Цена со скидкой снята (новая цена не выше неё): ${names.join(", ")}`);
+  }
+};
+
 const handleSubmit = async () => {
   if (!form.value.supplier_id || form.value.items.length === 0) {
     uiStore.error("Заполните все поля и добавьте хотя бы один товар");
@@ -686,15 +726,41 @@ const handleSubmit = async () => {
   }
   // Двойной клик создавал две закупки — двойной остаток и долг поставщику
   if (isSubmitting.value) return;
+
+  const problems = form.value.items.filter((i) => itemPriceProblem(i));
+  if (problems.length) {
+    const names = problems
+      .slice(0, 3)
+      .map((i) => i.name)
+      .join(", ");
+    const more = problems.length > 3 ? ` и ещё ${problems.length - 3}` : "";
+    const okPrices = await uiStore.showConfirm(
+      "Проверьте цены",
+      `Подозрительные цены (продажа ниже закупки или не заполнена): ${names}${more}. Всё равно продолжить?`,
+    );
+    if (!okPrices) return;
+  }
+
+  // Подтверждение, как у возврата поставщику: окно выбора товара закрывается
+  // само, и случайный второй клик на этом месте проводил приём
+  const positions = form.value.items.length;
+  const ok = await uiStore.showConfirm(
+    editingPurchaseId.value ? "Обновить оприходование?" : "Оприходовать поставку?",
+    `Позиций: ${positions}, сумма: ${formatPrice(totalAmount.value)}. Остатки и долг поставщику будут изменены.`,
+  );
+  if (!ok) return;
+
   isSubmitting.value = true;
 
   try {
     if (editingPurchaseId.value) {
-      await updatePurchase(editingPurchaseId.value, form.value);
+      const saved = await updatePurchase(editingPurchaseId.value, form.value);
       uiStore.success("Запись о закупке успешно обновлена!");
+      warnPromoReset(saved);
     } else {
-      await createPurchase(form.value);
+      const saved = await createPurchase(form.value);
       uiStore.success("Поставка успешно оприходована!");
+      warnPromoReset(saved);
     }
     clearDraftFromStorage();
     cancelEdit();
@@ -738,9 +804,12 @@ const handleEdit = (purchase) => {
         product_id: item.product_id,
         name: product.name || "Товар",
         sku: product.sku || "",
-        quantity: item.quantity,
-        buy_price: item.buy_price,
-        sale_price: parseFloat(product.price || 0),
+        // С сервера числа приходят строками ("24.000", "250.00") — в полях
+        // это давало "24,000" и "250,00"; приводим к числам
+        quantity: Number(item.quantity) || 0,
+        buy_price: Number(item.buy_price) || 0,
+        sale_price: isPackage ? packageSalePrice : unitSalePrice,
+        promo_price: parseFloat(product.sale_price || 0) || null,
         unit_buy_price: unitBuyPrice,
         unit_sale_price: unitSalePrice,
         package_buy_price: packageBuyPrice,
@@ -758,7 +827,7 @@ const handleEdit = (purchase) => {
 
 const cancelEdit = () => {
   editingPurchaseId.value = null;
-  form.value = { supplier_id: "", paid_amount: 0, items: [] };
+  form.value = { supplier_id: "", paid_amount: 0, payment_method: "cash", items: [] };
   Object.keys(selectedItems).forEach((key) => delete selectedItems[key]);
   activeTab.value = "list";
 };
@@ -783,8 +852,16 @@ const formatPrice = (price) => {
   return (parseFloat(price) || 0).toLocaleString("ru-RU") + " сом";
 };
 
+// Возвращённое поставщику оплачивать не нужно
 const purchaseDebt = (p) =>
-  Math.max(0, (parseFloat(p.total_amount) || 0) - (parseFloat(p.paid_amount) || 0));
+  Math.round(
+    Math.max(
+      0,
+      (parseFloat(p.total_amount) || 0) -
+        (parseFloat(p.paid_amount) || 0) -
+        (parseFloat(p.returned_amount) || 0),
+    ) * 100,
+  ) / 100;
 const isPurchaseUnpaid = (p) => purchaseDebt(p) > 0.009;
 
 const goToSupplierReturn = (purchase) => {
@@ -812,7 +889,10 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="adm-page purchases-page p-3 p-md-4">
+  <div
+    class="adm-page purchases-page p-3 p-md-4"
+    :class="{ 'purchases-fill': activeTab === 'create' }"
+  >
     <div class="adm-head header-card glass-header text-white rounded-4 shadow-sm p-3">
       <div class="adm-head-title">
         <h1 class="h4 mb-0">Склад: приём и закупки</h1>
@@ -1025,6 +1105,14 @@ onUnmounted(() => {
               >
                 <i class="bi bi-plus-lg me-1"></i>Вставить товар
               </button>
+              <CommonBarcodeCameraButton
+                ref="cameraScanRef"
+                class="btn btn-sm btn-outline-primary rounded-pill px-3"
+                label="Камера"
+                continuous
+                :status="cameraStatus"
+                @scan="handleCameraScan"
+              />
               <button
                 v-if="editingPurchaseId"
                 class="btn btn-sm btn-outline-secondary rounded-pill"
@@ -1089,6 +1177,15 @@ onUnmounted(() => {
                   <span class="input-group-text border-0 bg-white text-muted"
                     >сом</span
                   >
+                  <select
+                    v-model="form.payment_method"
+                    class="form-select border-0 bg-white py-2"
+                    style="max-width: 165px"
+                    aria-label="Способ оплаты"
+                  >
+                    <option value="cash">Наличные</option>
+                    <option value="bank_transfer">Безналичные</option>
+                  </select>
                 </div>
               </div>
             </div>
@@ -1140,6 +1237,14 @@ onUnmounted(() => {
                   <td class="ps-4 rc-name">
                     <div class="fw-bold text-dark small">{{ item.name }}</div>
                     <div
+                      v-if="item.product_id"
+                      class="text-primary font-monospace"
+                      style="font-size: 0.7rem"
+                      title="Артикул для кассы (F2)"
+                    >
+                      Арт. {{ item.product_id }}
+                    </div>
+                    <div
                       v-if="item.package_unit"
                       class="btn-group btn-group-sm mt-1"
                       role="group"
@@ -1163,6 +1268,9 @@ onUnmounted(() => {
                         {{ item.unit }}
                       </button>
                     </div>
+                    <div v-if="itemPriceProblem(item)" class="rc-warn">
+                      <i class="bi bi-exclamation-triangle-fill me-1"></i>{{ itemPriceProblem(item) }}
+                    </div>
                   </td>
                   <td class="rc-qty" data-label="Кол-во">
                     <input
@@ -1171,6 +1279,8 @@ onUnmounted(() => {
                       type="number"
                       class="form-control form-control-sm border-0 bg-light rounded-pill text-center font-monospace"
                       min="1"
+                      step="any"
+                      inputmode="decimal"
                       @keydown="(e) => handleQtyKeydown(e, index)"
                       @keyup.enter="$event.target.blur()"
                     />
@@ -1187,7 +1297,9 @@ onUnmounted(() => {
                       <input
                         v-model.number="item.buy_price"
                         type="number"
+                        inputmode="decimal"
                         class="form-control border-0 bg-light rounded-start-pill ps-3"
+                        :class="{ 'price-bad': !(item.buy_price > 0) }"
                         step="0.01"
                         @keyup.enter="$event.target.blur()"
                       />
@@ -1203,7 +1315,9 @@ onUnmounted(() => {
                       <input
                         v-model.number="item.sale_price"
                         type="number"
+                        inputmode="decimal"
                         class="form-control border-0 bg-light rounded-start-pill ps-3"
+                        :class="{ 'price-bad': !(item.sale_price > 0) || item.sale_price < item.buy_price }"
                         step="0.01"
                         @keyup.enter="$event.target.blur()"
                       />
@@ -1212,6 +1326,18 @@ onUnmounted(() => {
                         style="font-size: 0.75rem"
                         >сом</span
                       >
+                    </div>
+                    <div
+                      v-if="item.promo_price && !item.is_package"
+                      class="text-center mt-1"
+                      :class="item.sale_price > item.promo_price ? 'text-success' : 'text-danger'"
+                      style="font-size: 0.7rem"
+                    >
+                      {{
+                        item.sale_price > item.promo_price
+                          ? `сейчас акция: ${item.promo_price}`
+                          : `акция ${item.promo_price} будет снята`
+                      }}
                     </div>
                   </td>
                   <td class="text-end fw-bold text-dark small rc-total">
@@ -1367,6 +1493,10 @@ onUnmounted(() => {
               placeholder="Отсканируйте штрих-код или введите вручную"
               required
               @keydown.enter="focusNextField"
+            />
+            <CommonBarcodeCameraButton
+              class="btn btn-outline-primary"
+              @scan="(code) => (newProductForm.sku = code)"
             />
             <button
               type="button"
@@ -1629,12 +1759,22 @@ onUnmounted(() => {
               formatPrice(selectedPurchaseForPayment?.total_amount)
             }}</span>
           </div>
+          <div
+            v-if="parseFloat(selectedPurchaseForPayment?.returned_amount) > 0"
+            class="d-flex justify-content-between mb-2"
+          >
+            <span class="text-muted small">Возвращено поставщику:</span>
+            <span class="fw-bold small">{{
+              formatPrice(selectedPurchaseForPayment.returned_amount)
+            }}</span>
+          </div>
           <div class="d-flex justify-content-between">
             <span class="text-muted small">Остаток долга:</span>
             <span class="fw-bold text-danger">{{
               formatPrice(
-                (selectedPurchaseForPayment?.total_amount || 0) -
-                  (selectedPurchaseForPayment?.paid_amount || 0),
+                selectedPurchaseForPayment
+                  ? purchaseDebt(selectedPurchaseForPayment)
+                  : 0,
               )
             }}</span>
           </div>
@@ -1665,7 +1805,7 @@ onUnmounted(() => {
           >
           <div class="d-flex gap-2">
             <button
-              v-for="m in ['cash', 'bank_transfer', 'card']"
+              v-for="m in ['cash', 'bank_transfer']"
               :key="m"
               type="button"
               class="btn flex-grow-1 py-3 border rounded-4 transition-all"
@@ -1677,13 +1817,7 @@ onUnmounted(() => {
               @click="paymentForm.payment_method = m"
             >
               <div class="small fw-bold">
-                {{
-                  m === "cash"
-                    ? "Наличные"
-                    : m === "bank_transfer"
-                    ? "Перевод"
-                    : "Карта"
-                }}
+                {{ m === "cash" ? "Наличные" : "Безналичные" }}
               </div>
             </button>
           </div>
@@ -1761,6 +1895,27 @@ onUnmounted(() => {
     flex-direction: column;
     height: 100%;
     min-height: 0;
+  }
+
+  /* Вкладка приёма: страница ровно по высоте окна, карточка занимает всё
+     оставшееся место под шапкой — без обрезки низа и пустой полосы под ней. */
+  .purchases-fill {
+    height: 100%;
+    min-height: 0 !important;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  .purchases-fill .h-view-content {
+    flex: 1 1 0;
+    height: auto;
+    min-height: 0;
+    margin-top: 0;
+  }
+
+  .purchases-fill .h-view-content > .col-12 {
+    margin-top: 0;
   }
 }
 
@@ -1930,6 +2085,19 @@ thead th {
   }
 }
 
+/* Подозрительные цены: продажа ниже закупки, пустые значения */
+.rc-warn {
+  margin-top: 4px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: #dc2626;
+}
+.price-bad {
+  background: #fef2f2 !important;
+  box-shadow: inset 0 0 0 1.5px #f87171;
+  color: #b91c1c;
+}
+
 @media (max-width: 767.98px) {
   .purchases-page .tab-switcher {
     width: 100%;
@@ -1959,15 +2127,33 @@ thead th {
   }
   .receipt-table tbody tr.receipt-item-row {
     display: grid;
-    grid-template-columns: 28px repeat(3, minmax(0, 1fr)) auto;
+    /* три одинаковые колонки под Кол-во / Закуп / Продажа */
+    grid-template-columns: 28px repeat(3, minmax(0, 1fr));
     grid-template-areas:
-      "chk name name name act"
-      "chk sku sku total total"
-      "chk qty buy sale sale";
-    gap: 4px 8px;
-    padding: 10px 12px;
+      "chk name name act"
+      "chk sku sku total"
+      "chk qty buy sale";
+    gap: 6px 8px;
+    align-items: start;
+    padding: 12px;
     border-bottom: 1px solid #e2e8f0;
   }
+  .receipt-table .rc-act > div { justify-content: flex-end !important; }
+  .receipt-table .rc-total { text-align: right; white-space: nowrap; }
+  .receipt-table .rc-sku { word-break: break-all; }
+  /* одинаковые поля: одна высота, шрифт 16px (иначе телефон зумит страницу) */
+  .receipt-table .rc-qty .form-control,
+  .receipt-table .rc-buy .form-control,
+  .receipt-table .rc-sale .form-control {
+    height: 42px;
+    font-size: 1rem;
+    text-align: center;
+    border-radius: 12px !important;
+    padding: 0 0.25rem !important;
+  }
+  .receipt-table .rc-qty .form-control { font-family: inherit; }
+  .receipt-table .rc-buy .input-group,
+  .receipt-table .rc-sale .input-group { flex-wrap: nowrap; }
   .receipt-table tbody tr.receipt-item-row > td {
     display: block;
     padding: 0 !important;
@@ -1996,11 +2182,6 @@ thead th {
   .receipt-table .rc-buy .input-group-text,
   .receipt-table .rc-sale .input-group-text {
     display: none;
-  }
-  .receipt-table .rc-buy .form-control,
-  .receipt-table .rc-sale .form-control {
-    border-radius: 50px !important;
-    padding-left: 0.6rem !important;
   }
   .receipt-footer .btn-receive-large {
     width: 100%;

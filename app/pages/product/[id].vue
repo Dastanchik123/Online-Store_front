@@ -401,8 +401,10 @@ const whatsappLink = computed(() => {
               </div>
             </div>
 
-            <div v-if="product.sku" class="meta-list small text-muted">
-              <p class="mb-0"><strong>Артикул:</strong> {{ product.sku }}</p>
+            <div class="meta-list small text-muted">
+              <p v-if="product.id" class="mb-0">
+                <strong>Артикул:</strong> {{ product.id }}
+              </p>
             </div>
           </div>
         </div>

@@ -1,373 +1,458 @@
 <script setup>
 const currentYear = new Date().getFullYear();
+const { appVersion } = useRuntimeConfig().public;
 const { settings: rawSettings } = useSettings();
 // Настройки на клиенте подтягиваются из localStorage до гидратации, на сервере их нет —
 // показываем после монтирования, иначе «Hydration node mismatch»
 const mounted = ref(false);
 onMounted(() => { mounted.value = true; });
 const settings = computed(() => (mounted.value ? rawSettings.value : {}));
+
+const siteName = computed(() => settings.value.site_name || "MyShop");
+const address = computed(() => settings.value.contact_address || "Г. Бишкек, ул. Чуй 1");
+const phone = computed(() => settings.value.contact_phone || "+996 555 123 456");
+const email = computed(() => settings.value.contact_email || "info@myshop.kg");
+const phoneHref = computed(() => `tel:${phone.value.replace(/[^\d+]/g, "")}`);
+const emailHref = computed(() => `mailto:${email.value.trim()}`);
+
+const socials = computed(() => [
+  { key: "social_facebook", icon: "bi-facebook", label: "Facebook" },
+  { key: "social_instagram", icon: "bi-instagram", label: "Instagram" },
+  { key: "social_telegram", icon: "bi-telegram", label: "Telegram" },
+  { key: "social_whatsapp", icon: "bi-whatsapp", label: "WhatsApp" },
+].map((s) => ({ ...s, url: settings.value[s.key] })));
+
+const shopLinks = [
+  { to: "/catalog", label: "Каталог" },
+  { to: "/about", label: "О нас" },
+  { to: "/contacts", label: "Контакты" },
+];
+const buyerLinks = [
+  { to: "/wishlist", label: "Избранное" },
+  { to: "/profile", label: "Личный кабинет" },
+  { to: "/blog", label: "Блог" },
+];
+const perks = [
+  { icon: "bi-truck", label: "Быстрая доставка" },
+  { icon: "bi-shield-check", label: "Гарантия качества" },
+  { icon: "bi-gift", label: "Бонусная программа" },
+  { icon: "bi-tools", label: "Сервисный центр" },
+];
 </script>
 
 <template>
-  <footer class="footer-section">
-    <div class="container overflow-hidden">
-      
-      <div class="footer-cta py-4">
-        <div class="row g-3 justify-content-center">
-          <div class="col-12 col-md-4">
-            <div class="single-cta d-flex align-items-center">
-              <div class="cta-icon">
-                <i class="bi bi-geo-alt-fill"></i>
-              </div>
-              <div class="cta-text ms-3">
-                <h4>Наш адрес</h4>
-                <span>{{
-                  settings.contact_address || "Г. Бишкек, ул. Чуй 1"
-                }}</span>
-              </div>
+  <footer class="site-footer">
+    <!-- 1. Контакты -->
+    <div class="contact-strip">
+      <div class="container">
+        <h2 class="visually-hidden">Контактная информация</h2>
+        <address class="contact-list">
+          <div class="contact-item">
+            <span class="contact-icon" aria-hidden="true"><i class="bi bi-geo-alt-fill"></i></span>
+            <div class="contact-body">
+              <span class="contact-label">Адрес</span>
+              <span class="contact-value">{{ address }}</span>
             </div>
           </div>
-          <div class="col-12 col-md-4">
-            <div class="single-cta d-flex align-items-center">
-              <div class="cta-icon">
-                <i class="bi bi-telephone-fill"></i>
-              </div>
-              <div class="cta-text ms-3">
-                <h4>Наши контакты</h4>
-                <span>{{ settings.contact_phone || "+996 555 123 456" }}</span>
-              </div>
+          <div class="contact-item">
+            <span class="contact-icon" aria-hidden="true"><i class="bi bi-telephone-fill"></i></span>
+            <div class="contact-body">
+              <span class="contact-label">Телефон</span>
+              <a :href="phoneHref" class="contact-value contact-link">{{ phone }}</a>
             </div>
           </div>
-          <div class="col-12 col-md-4">
-            <div class="single-cta d-flex align-items-center">
-              <div class="cta-icon">
-                <i class="bi bi-envelope-open-fill"></i>
-              </div>
-              <div class="cta-text ms-3">
-                <h4>Электронная почта</h4>
-                <span>{{ settings.contact_email || "info@myshop.kg" }}</span>
-              </div>
+          <div class="contact-item">
+            <span class="contact-icon" aria-hidden="true"><i class="bi bi-envelope-fill"></i></span>
+            <div class="contact-body">
+              <span class="contact-label">Почта</span>
+              <a :href="emailHref" class="contact-value contact-link">{{ email }}</a>
             </div>
           </div>
-        </div>
+        </address>
       </div>
+    </div>
 
-      
-      <div class="footer-content py-4 py-md-5">
-        <div class="row g-4">
-          <div class="col-lg-6">
-            <div class="footer-widget">
-              <div class="footer-logo mb-4">
-                <NuxtLink to="/" class="logo d-flex align-items-center gap-2">
-                  
-                  <span class="logo-text">{{
-                    settings.site_name || "MyShop"
-                  }}</span>
-                </NuxtLink>
-              </div>
-              <div class="footer-text mb-4">
-                <p>
-                  Мы предлагаем качественные товары для дома, строительства и
-                  ремонта. Быстрая доставка, гарантия качества и отличный сервис
-                  — наши главные приоритеты.
-                </p>
-              </div>
-              <div class="footer-social-icon">
-                <h6 class="text-white fw-bold mb-3">Подписывайтесь</h6>
-                <div class="social-links d-flex gap-2">
+    <!-- 2. Основной блок -->
+    <div class="footer-main">
+      <div class="container">
+        <div class="footer-grid">
+          <section class="col-about" aria-labelledby="footer-about">
+            <NuxtLink to="/" class="brand" :aria-label="`${siteName} — на главную`">
+              <span class="brand-mark" aria-hidden="true"><i class="bi bi-shop"></i></span>
+              <span class="brand-name">{{ siteName }}</span>
+            </NuxtLink>
+            <h2 id="footer-about" class="visually-hidden">О магазине</h2>
+            <p class="about-text">
+              Качественные товары для дома, строительства и ремонта в Бишкеке.
+              Честные цены и внимательный сервис.
+            </p>
+            <ul v-if="socials.some((s) => s.url)" class="social-list" aria-label="Мы в соцсетях">
+              <template v-for="s in socials" :key="s.key">
+                <li v-if="s.url">
                   <a
-                    v-if="settings.social_facebook"
-                    :href="settings.social_facebook"
-                    class="social-link facebook"
+                    :href="s.url"
+                    class="social-link"
                     target="_blank"
-                    ><i class="bi bi-facebook"></i
-                  ></a>
-                  <a
-                    v-if="settings.social_instagram"
-                    :href="settings.social_instagram"
-                    class="social-link instagram"
-                    target="_blank"
-                    ><i class="bi bi-instagram"></i
-                  ></a>
-                  <a
-                    v-if="settings.social_telegram"
-                    :href="settings.social_telegram"
-                    class="social-link telegram"
-                    target="_blank"
-                    ><i class="bi bi-telegram"></i
-                  ></a>
-                  <a
-                    v-if="settings.social_whatsapp"
-                    :href="settings.social_whatsapp"
-                    class="social-link whatsapp"
-                    target="_blank"
-                    ><i class="bi bi-whatsapp"></i
-                  ></a>
-                </div>
-              </div>
-            </div>
-          </div>
-          <div class="col-lg-6">
-            <div class="footer-widget">
-              <div class="footer-widget-heading">
-                <h3>Преимущества</h3>
-              </div>
-              <ul class="footer-links-list">
-                <li><NuxtLink to="/catalog">Огромный выбор</NuxtLink></li>
-                <li><NuxtLink to="/">Быстрая доставка</NuxtLink></li>
-                <li><NuxtLink to="/">Бонусная программа</NuxtLink></li>
-                <li><NuxtLink to="/">Гарантия лучшей цены</NuxtLink></li>
-                <li><NuxtLink to="/">Сервисный центр</NuxtLink></li>
-                <li><NuxtLink to="/">Личный кабинет</NuxtLink></li>
-              </ul>
-            </div>
-          </div>
+                    rel="noopener noreferrer"
+                    :aria-label="s.label"
+                  >
+                    <i class="bi" :class="s.icon" aria-hidden="true"></i>
+                  </a>
+                </li>
+              </template>
+            </ul>
+          </section>
 
+          <nav class="col-nav" aria-labelledby="footer-shop">
+            <h2 id="footer-shop" class="col-title">Магазин</h2>
+            <ul class="link-list">
+              <li v-for="l in shopLinks" :key="l.to">
+                <NuxtLink :to="l.to" class="footer-link">{{ l.label }}</NuxtLink>
+              </li>
+            </ul>
+          </nav>
+
+          <nav class="col-nav" aria-labelledby="footer-buyers">
+            <h2 id="footer-buyers" class="col-title">Покупателям</h2>
+            <ul class="link-list">
+              <li v-for="l in buyerLinks" :key="l.to">
+                <NuxtLink :to="l.to" class="footer-link">{{ l.label }}</NuxtLink>
+              </li>
+            </ul>
+          </nav>
+
+          <section class="col-nav" aria-labelledby="footer-perks">
+            <h2 id="footer-perks" class="col-title">Преимущества</h2>
+            <ul class="perk-list">
+              <li v-for="p in perks" :key="p.label" class="perk">
+                <i class="bi" :class="p.icon" aria-hidden="true"></i>
+                <span>{{ p.label }}</span>
+              </li>
+            </ul>
+          </section>
         </div>
       </div>
     </div>
 
-    
-    <div class="copyright-area">
-      <div class="container">
-        <div class="row align-items-center">
-          <div class="col-md-6 text-center text-md-start mb-3 mb-md-0">
-            <div class="copyright-text">
-              <p>
-                © {{ currentYear }}
-                <span class="text-primary fw-bold">MyShop</span>. Все права
-                защищены.
-              </p>
-            </div>
-          </div>
-          <div class="col-md-6 text-center text-md-end">
-            <div class="footer-menu">
-              <ul
-                class="d-flex justify-content-center justify-content-md-end gap-4 list-unstyled mb-0"
-              >
-                <li><NuxtLink to="/about">О нас</NuxtLink></li>
-                <li><NuxtLink to="/contacts">Контакты</NuxtLink></li>
-                <li><NuxtLink to="/privacy">Конфиденциальность</NuxtLink></li>
-              </ul>
-            </div>
-          </div>
-        </div>
+    <!-- 3. Нижняя полоса -->
+    <div class="footer-bottom">
+      <div class="container bottom-inner">
+        <p class="copyright">© {{ currentYear }} {{ siteName }}. Все права защищены.<template v-if="appVersion"> Версия приложения {{ appVersion }}</template></p>
+        <nav aria-label="Юридическая информация и контакты">
+          <ul class="bottom-links">
+            <li><NuxtLink to="/about" class="bottom-link">О нас</NuxtLink></li>
+            <li><NuxtLink to="/contacts" class="bottom-link">Контакты</NuxtLink></li>
+            <li><NuxtLink to="/privacy" class="bottom-link">Конфиденциальность</NuxtLink></li>
+          </ul>
+        </nav>
       </div>
     </div>
   </footer>
 </template>
 
 <style scoped>
-.logo {
+.site-footer {
+  --f-bg: #0f172a;
+  --f-bg-deep: #020617;
+  --f-accent: #38bdf8;
+  --f-text: #f8fafc;
+  --f-muted: #94a3b8;
+  --f-line: rgba(148, 163, 184, 0.16);
+  background: var(--f-bg);
+  color: var(--f-muted);
+  font-size: 0.9375rem;
+  line-height: 1.5;
+}
+
+.site-footer ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.site-footer h2,
+.site-footer p {
+  margin: 0;
+}
+
+/* ---------- Контакты ---------- */
+.contact-strip {
+  border-bottom: 1px solid var(--f-line);
+}
+
+.contact-list {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 4px;
+  margin: 0;
+  padding: 16px 0;
+}
+
+.contact-item {
   display: flex;
   align-items: center;
-  gap: 10px;
-}
-.logo-accent {
-  color: #38bdf8;
-}
-.footer-section {
-  background: #0f172a;
-  color: #94a3b8;
-  position: relative;
-  border-top: 1px solid rgba(255, 255, 255, 0.05);
+  gap: 14px;
+  min-height: 56px;
+  padding: 6px 0;
 }
 
-.footer-cta {
-  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
-}
-
-.cta-icon {
-  width: 50px;
-  height: 50px;
-  background: rgba(56, 189, 248, 0.1);
-  border-radius: 12px;
-  display: flex;
+.contact-icon {
+  display: inline-flex;
   align-items: center;
   justify-content: center;
-  flex-shrink: 0;
-}
-
-.cta-icon i {
-  color: #38bdf8;
-  font-size: 1.5rem;
-}
-
-.cta-text h4 {
-  color: #f8fafc;
+  flex: 0 0 44px;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  background: rgba(56, 189, 248, 0.1);
+  color: var(--f-accent);
   font-size: 1.125rem;
-  font-weight: 700;
-  margin-bottom: 0px;
 }
 
-.cta-text span {
-  font-size: 0.875rem;
-  color: #64748b;
+.contact-body {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
 }
 
-.logo-text {
-  color: #f8fafc;
+.contact-label {
+  font-size: 0.75rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--f-muted);
+}
+
+.contact-value {
+  color: var(--f-text);
+  font-style: normal;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.contact-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  margin-block: -8px;
   text-decoration: none;
-  border-bottom: 0;
-  font-size: 1.75rem;
-  font-weight: 800;
-  text-decoration: none;
-  letter-spacing: -1px;
+  transition: color 0.2s ease;
 }
 
-.footer-text p {
-  font-size: 1rem;
-  line-height: 1.7;
+.contact-link:hover {
+  color: var(--f-accent);
 }
 
-.footer-widget-heading h3 {
-  color: #f8fafc;
-  font-size: 1.25rem;
-  font-weight: 700;
-  margin-bottom: 30px;
-  position: relative;
+/* ---------- Основной блок ---------- */
+.footer-main {
+  padding: 40px 0 32px;
 }
 
-.footer-widget-heading h3::after {
-  content: "";
-  position: absolute;
-  left: 0;
-  bottom: -10px;
-  height: 2px;
-  width: 40px;
-  background: #38bdf8;
-}
-
-.footer-links-list {
-  list-style: none;
-  padding: 0;
-  margin: 0;
+.footer-grid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 12px;
+  grid-template-columns: 1fr;
+  gap: 32px;
 }
 
-.footer-links-list a {
-  display: inline-block;
-  padding: 12px 0;
-  color: #94a3b8;
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  color: var(--f-text);
   text-decoration: none;
-  font-size: 0.875rem;
-  transition: 0.3s ease; transition-property: background-color, border-color, box-shadow, color, opacity, padding-left, transform;
 }
 
-.footer-links-list a:hover {
-  color: #38bdf8;
-  padding-left: 5px;
+.brand-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: var(--f-accent);
+  color: var(--f-bg);
+  font-size: 1.125rem;
+}
+
+.brand-name {
+  font-size: 1.5rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+.about-text {
+  max-width: 36ch;
+  margin-top: 12px;
+}
+
+.social-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 20px;
 }
 
 .social-link {
-  width: 44px;
-  height: 44px;
-  background: rgba(255, 255, 255, 0.05);
-  border-radius: 10px;
-  display: flex;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
-  color: #f8fafc;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  background: rgba(248, 250, 252, 0.06);
+  color: var(--f-text);
   text-decoration: none;
-  transition: 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275); transition-property: background, background-color, border-color, box-shadow, color, opacity, transform;
+  transition: background-color 0.2s ease, color 0.2s ease, transform 0.2s ease;
 }
 
 .social-link:hover {
-  background: #38bdf8;
-  color: white;
-  transform: translateY(-5px);
+  background: var(--f-accent);
+  color: var(--f-bg);
+  transform: translateY(-2px);
 }
 
-.subscribe-form input {
-  background: rgba(255, 255, 255, 0.05);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  color: white;
-  padding: 12px 15px;
-  border-radius: 10px 0 0 10px;
+.col-title {
+  margin-bottom: 8px;
+  font-size: 0.8125rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--f-text);
 }
 
-.subscribe-form input:focus {
-  background: rgba(255, 255, 255, 0.08);
-  box-shadow: none;
-  border-color: #38bdf8;
-}
-
-.subscribe-form button {
-  border-radius: 0 10px 10px 0;
-  border: none;
-}
-
-.copyright-area {
-  background: #020617;
-  padding: 25px 0;
-  border-top: 1px solid rgba(255, 255, 255, 0.05);
-}
-
-.copyright-text p {
-  font-size: 0.875rem;
-  margin-bottom: 0;
-}
-
-.footer-menu a {
-  display: inline-block;
-  padding: 12px 0;
-  font-size: 0.875rem;
-  color: #64748b;
+.footer-link {
+  display: inline-flex;
+  align-items: center;
+  min-width: 44px;
+  min-height: 44px;
+  color: var(--f-muted);
   text-decoration: none;
-  transition: color 0.3s;
+  transition: color 0.2s ease, transform 0.2s ease;
 }
 
-.footer-menu a:hover {
-  color: #38bdf8;
+.footer-link:hover {
+  color: var(--f-accent);
+  transform: translateX(4px);
 }
 
-@media (max-width: 767px) {
-  .footer-links-list {
-    grid-template-columns: 1fr;
-  }
+.perk {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+}
 
-  .footer-widget-heading h3 {
-    margin-bottom: 20px;
-  }
+.perk i {
+  color: var(--f-accent);
+  font-size: 1.125rem;
+}
 
-  /* Десктопный layout, просто сжатый в одну колонку, на мобильном выглядит
-     тесно и криво прижатым к левому краю — центрируем блоки, чтобы получить
-     собранный, а не "ужатый десктоп", мобильный футер. */
-  .footer-cta .single-cta {
-    justify-content: center;
-    text-align: left;
-  }
+/* ---------- Нижняя полоса ---------- */
+.footer-bottom {
+  background: var(--f-bg-deep);
+  border-top: 1px solid var(--f-line);
+}
 
-  .footer-widget {
-    text-align: center;
-  }
+.bottom-inner {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-block: 12px;
+}
 
-  .footer-logo .logo {
-    justify-content: center;
-  }
+.copyright {
+  font-size: 0.875rem;
+}
 
-  .footer-social-icon .social-links {
-    justify-content: center;
-  }
+.bottom-links {
+  display: flex;
+  flex-direction: column;
+}
 
-  .footer-widget-heading h3::after {
-    left: 50%;
-    transform: translateX(-50%);
-  }
+.bottom-link {
+  display: inline-flex;
+  align-items: center;
+  min-width: 44px;
+  min-height: 44px;
+  font-size: 0.875rem;
+  color: var(--f-muted);
+  text-decoration: none;
+  transition: color 0.2s ease;
+}
 
-  .footer-links-list {
-    justify-items: center;
-  }
+.bottom-link:hover {
+  color: var(--f-accent);
+}
 
-  .logo-text {
-    font-size: 1.5rem;
+/* ---------- Фокус ---------- */
+.brand:focus-visible,
+.contact-link:focus-visible,
+.social-link:focus-visible,
+.footer-link:focus-visible,
+.bottom-link:focus-visible {
+  outline: 2px solid var(--f-accent);
+  outline-offset: 3px;
+  border-radius: 6px;
+}
+
+/* ---------- ≥ 576px ---------- */
+@media (min-width: 576px) {
+  .bottom-links {
+    flex-direction: row;
+    gap: 24px;
   }
 }
-.logo-img {
-  height: 30px;
-  width: auto;
-  object-fit: contain;
+
+/* ---------- ≥ 768px ---------- */
+@media (min-width: 768px) {
+  .contact-list {
+    grid-template-columns: repeat(3, 1fr);
+    gap: 24px;
+    padding: 24px 0;
+  }
+
+  .footer-main {
+    padding: 56px 0 48px;
+  }
+
+  .footer-grid {
+    grid-template-columns: repeat(3, 1fr);
+    gap: 40px 32px;
+  }
+
+  .col-about {
+    grid-column: 1 / -1;
+  }
+
+  .bottom-inner {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+  }
+}
+
+/* ---------- ≥ 992px ---------- */
+@media (min-width: 992px) {
+  .footer-grid {
+    grid-template-columns: 1.6fr 1fr 1fr 1.2fr;
+  }
+
+  .col-about {
+    grid-column: auto;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .social-link,
+  .footer-link,
+  .contact-link,
+  .bottom-link {
+    transition: none;
+  }
+
+  .social-link:hover,
+  .footer-link:hover {
+    transform: none;
+  }
 }
 </style>

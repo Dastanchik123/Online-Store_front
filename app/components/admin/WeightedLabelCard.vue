@@ -48,15 +48,15 @@ const loadProducts = async () => {
 };
 
 const matches = computed(() => {
-  const query = search.value.toLowerCase().trim();
-  const found = query
-    ? products.value.filter(
-        (p) =>
-          String(p.name || "").toLowerCase().includes(query) ||
-          String(p.sku || "").toLowerCase().includes(query),
-      )
-    : products.value;
-  return found.slice(0, 30);
+  const query = normalizeSearchText(search.value);
+  if (!query) return products.value.slice(0, 30);
+  const direct = products.value.filter(
+    (p) =>
+      normalizeSearchText(p.name).includes(query) ||
+      normalizeSearchText(p.sku).includes(query),
+  );
+  // Точного нет — скорее всего опечатка: показываем похожие названия
+  return (direct.length ? direct : fuzzyFilter(products.value, query)).slice(0, 30);
 });
 
 const selectProduct = (product) => {

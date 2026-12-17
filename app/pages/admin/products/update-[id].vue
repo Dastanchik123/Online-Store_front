@@ -23,7 +23,6 @@ const errors = ref({});
 const form = ref({
   name: "",
   sku: "",
-  purchase_price: "",
   price: "",
   sale_price: "",
   stock_quantity: 0,
@@ -38,7 +37,6 @@ const form = ref({
   package_unit: null,
   package_size: null,
   package_price: null,
-  package_purchase_price: null,
   is_weighted: false,
   attributes: {},
 });
@@ -62,7 +60,6 @@ watch(sellByPackage, (enabled) => {
     form.value.package_unit = null;
     form.value.package_size = null;
     form.value.package_price = null;
-    form.value.package_purchase_price = null;
   } else {
     if (!form.value.package_unit) form.value.package_unit = "рулон";
     if (!form.value.package_size) form.value.package_size = 1;
@@ -233,6 +230,9 @@ const handleSubmit = async () => {
       if (key === "images") return;
       if (key === "category") return;
       if (key === "reviews") return;
+      // Закупочную цену ставят закупка и начальные остатки: отправив её отсюда,
+      // мы затёрли бы новую цену той, что была при открытии карточки
+      if (key === "purchase_price" || key === "package_purchase_price") return;
 
       if (value === null || value === undefined) return;
 
@@ -333,7 +333,18 @@ onMounted(async () => {
             </div>
 
             <div class="col-md-6">
-              <label class="form-label">SKU (Артикул) *</label>
+              <label class="form-label">Артикул</label>
+              <input
+                :value="form.id"
+                type="text"
+                class="form-control font-monospace fw-bold"
+                readonly
+                title="Короткий артикул = ID товара. Вводится на кассе в поле «Артикул» (F2)"
+              />
+            </div>
+
+            <div class="col-md-6">
+              <label class="form-label">SKU (штрихкод) *</label>
               <div class="input-group">
                 <input
                   v-model="form.sku"
@@ -341,6 +352,10 @@ onMounted(async () => {
                   class="form-control"
                   :class="{ 'is-invalid': errors.sku }"
                   required
+                />
+                <CommonBarcodeCameraButton
+                  class="btn btn-outline-primary"
+                  @scan="(code) => (form.sku = code)"
                 />
                 <button
                   type="button"
@@ -405,23 +420,6 @@ onMounted(async () => {
 
           <div class="row g-3 mb-4">
             <div class="col-md-3">
-              <label class="form-label">Закупочная цена</label>
-              <div class="input-group">
-                <input
-                  v-model="form.purchase_price"
-                  type="number"
-                  step="0.01"
-                  class="form-control"
-                  :class="{ 'is-invalid': errors.purchase_price }"
-                />
-                <span class="input-group-text">сом</span>
-              </div>
-              <div v-if="errors.purchase_price" class="text-danger small">
-                {{ errors.purchase_price[0] }}
-              </div>
-            </div>
-
-            <div class="col-md-3">
               <label class="form-label">Цена продажи *</label>
               <div class="input-group">
                 <input
@@ -467,7 +465,7 @@ onMounted(async () => {
                 </select>
               </div>
               <div class="form-text text-muted" style="font-size: 0.75rem">
-                Изменяется только через закупки
+                Изменяется через закупки, инвентаризацию или начальные остатки
               </div>
             </div>
           </div>
@@ -508,24 +506,6 @@ onMounted(async () => {
                 <div class="form-text text-muted" style="font-size: 0.75rem">
                   1 — упаковка равна одной штуке. Увеличьте, если в упаковке
                   несколько единиц (например, рулон = 40 м)
-                </div>
-              </div>
-              <div class="col-md-6">
-                <label class="form-label">Закупочная цена за упаковку</label>
-                <div class="input-group">
-                  <input
-                    v-model.number="form.package_purchase_price"
-                    type="number"
-                    step="0.01"
-                    min="0"
-                    class="form-control"
-                    :class="{ 'is-invalid': errors.package_purchase_price }"
-                    placeholder="Напр. 350"
-                  />
-                  <span class="input-group-text">сом</span>
-                </div>
-                <div v-if="errors.package_purchase_price" class="text-danger small">
-                  {{ errors.package_purchase_price[0] }}
                 </div>
               </div>
               <div class="col-md-6">
@@ -617,6 +597,21 @@ onMounted(async () => {
                 class="form-control"
                 accept="image/*"
               />
+              <button
+                type="button"
+                class="btn btn-outline-primary btn-sm mt-2"
+                @click="$refs.mainCamera.click()"
+              >
+                <i class="bi bi-camera-fill me-1"></i>Сфотографировать
+              </button>
+              <input
+                ref="mainCamera"
+                @change="handleFileUpload"
+                type="file"
+                class="d-none"
+                accept="image/*"
+                capture="environment"
+              />
             </div>
 
             <div v-if="imagePreview" class="mt-2">
@@ -643,6 +638,21 @@ onMounted(async () => {
                 class="form-control"
                 accept="image/*"
                 multiple
+              />
+              <button
+                type="button"
+                class="btn btn-outline-primary btn-sm mt-2"
+                @click="$refs.galleryCamera.click()"
+              >
+                <i class="bi bi-camera-fill me-1"></i>Сфотографировать
+              </button>
+              <input
+                ref="galleryCamera"
+                @change="handleGalleryUpload"
+                type="file"
+                class="d-none"
+                accept="image/*"
+                capture="environment"
               />
             </div>
             

@@ -24,10 +24,10 @@ const uiStore = useUiStore();
             class="btn btn-outline-secondary"
             @click="uiStore.handleConfirm(false)"
           >
-            Отмена
+            {{ uiStore.confirm.noText || "Отмена" }}
           </button>
           <button class="btn btn-danger" @click="uiStore.handleConfirm(true)">
-            Подтвердить
+            {{ uiStore.confirm.yesText || "Подтвердить" }}
           </button>
         </div>
       </div>

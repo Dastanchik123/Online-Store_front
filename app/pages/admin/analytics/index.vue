@@ -13,14 +13,24 @@ const periods = [
   { label: "Месяц", value: "month" },
   { label: "Год", value: "year" },
 ];
-const activePeriod = ref("month");
+// ГГГГ-ММ-ДД по местному времени (toISOString дал бы дату по UTC)
+const toDateInput = (d = new Date()) => d.toLocaleDateString("en-CA");
+
+// Даты периода — те же, что считает сервер (AnalyticsController::getStartDate)
+const periodRange = (p) => {
+  const from = new Date();
+  if (p === "week") from.setDate(from.getDate() - 7);
+  if (p === "month") from.setMonth(from.getMonth() - 1);
+  if (p === "year") from.setFullYear(from.getFullYear() - 1);
+  return { date_from: toDateInput(from), date_to: toDateInput() };
+};
+
+// По умолчанию — сегодняшний день, даты в полях заполнены
+const activePeriod = ref("today");
 const loading = ref(true);
 const data = ref(null);
 
-const filters = ref({
-  date_from: "",
-  date_to: "",
-});
+const filters = ref(periodRange("today"));
 
 const stats = computed(() => {
   if (!data.value?.summary) return [];
@@ -30,48 +40,56 @@ const stats = computed(() => {
     {
       title: "Общая выручка",
       value: s.total_revenue,
-      trend: "+12%",
-      trendDir: "up",
       icon: "bi-cash-stack",
       color: "primary",
     },
     {
       title: "Выручка (без долгов)",
       value: s.paid_revenue,
-      trend: "Оплачено",
-      trendDir: "up",
       icon: "bi-wallet-fill",
       color: "info",
     },
     {
       title: "Валовая прибыль",
       value: s.gross_profit,
-      trend: "+8%",
-      trendDir: "up",
       icon: "bi-graph-up-arrow",
       color: "success",
     },
     {
-      title: "Расходы и возвраты",
+      title: "Возвраты",
+      value: s.refunds,
+      icon: "bi-arrow-return-left",
+      color: "secondary",
+    },
+    {
+      title: "Расходы",
       value: s.expenses,
-      trend: "-5%",
-      trendDir: "down",
-      icon: "bi-cash-dash",
+      icon: "bi-cash",
       color: "danger",
     },
     {
       title: "Чистая прибыль",
       value: s.net_profit,
-      trend: "+15%",
-      trendDir: "up",
       icon: "bi-wallet2",
       color: "warning",
     },
   ];
 });
 
+const error = ref("");
+let requestNo = 0;
+
 const fetchStats = async () => {
+  // Дата «до» раньше «от» — сервер всё равно откажет, объясняем сразу
+  if (filters.value.date_from && filters.value.date_to && filters.value.date_from > filters.value.date_to) {
+    error.value = "Дата «до» раньше даты «от» — исправьте период.";
+    // Цифры прошлого периода рядом с ошибкой приняли бы за новые
+    data.value = null;
+    return;
+  }
+  const current = ++requestNo;
   loading.value = true;
+  error.value = "";
   try {
     const params = {};
     if (filters.value.date_from || filters.value.date_to) {
@@ -80,17 +98,23 @@ const fetchStats = async () => {
     } else {
       params.period = activePeriod.value;
     }
-    data.value = await getDashboardStats(params);
+    const result = await getDashboardStats(params);
+    // Пока ждали ответ, уже выбрали другой период
+    if (current !== requestNo) return;
+    data.value = result;
   } catch (e) {
-    console.error("Failed to load analytics", e);
+    if (current !== requestNo) return;
+    // Без этого при ошибке оставались цифры прошлого периода, будто они за новый
+    data.value = null;
+    error.value = apiErrorMessage(e, "Не удалось загрузить отчёт");
   } finally {
-    loading.value = false;
+    if (current === requestNo) loading.value = false;
   }
 };
 
 const handlePeriodChange = (p) => {
-  filters.value.date_from = "";
-  filters.value.date_to = "";
+  // Кнопка периода сразу подставляет его даты в поля «от» и «до»
+  filters.value = periodRange(p);
   activePeriod.value = p;
   fetchStats();
 };
@@ -207,6 +231,24 @@ onMounted(fetchStats);
           </div>
         </div>
       </div>
+    </div>
+
+    <div v-if="error" class="alert alert-danger d-flex justify-content-between align-items-center rounded-4 mb-4">
+      <span><i class="bi bi-exclamation-triangle me-2"></i>{{ error }}</span>
+      <button type="button" class="btn btn-sm btn-outline-danger rounded-pill px-3" @click="fetchStats">
+        Повторить
+      </button>
+    </div>
+
+    <div
+      v-if="data?.summary?.orders_without_cost_count > 0"
+      class="alert alert-warning rounded-4 mb-4 small"
+    >
+      <i class="bi bi-exclamation-triangle me-2"></i>
+      <b>Прибыль завышена.</b> В {{ data.summary.orders_without_cost_count }} из
+      {{ data.summary.orders_count }} чеков за период есть товары без закупочной цены — их себестоимость
+      считается нулевой. Чтобы следующие чеки считались верно, укажите цены в
+      <NuxtLink to="/admin/opening-balance" class="alert-link">«Начальных остатках»</NuxtLink> или проводите приход через «Закупки». Какие именно чеки — смотрите ниже, в «Прибыли по чекам».
     </div>
 
     <div v-if="loading && !data" class="py-5 text-center">
@@ -362,9 +404,17 @@ onMounted(fetchStats);
               <div class="progress-bar bg-success" style="width: 100%"></div>
             </div>
           </div>
+          <div v-if="data.summary.other_income > 0" class="mb-4">
+            <div class="d-flex justify-content-between mb-1 small">
+              <span>Прочие доходы (внесены вручную)</span>
+              <span class="fw-bold"
+                >+{{ formatPrice(data.summary.other_income) }}</span
+              >
+            </div>
+          </div>
           <div class="mb-4">
             <div class="d-flex justify-content-between mb-1 small text-danger">
-              <span>Расходы и возвраты</span>
+              <span>Расходы</span>
               <span class="fw-bold"
                 >-{{ formatPrice(data.summary.expenses) }}</span
               >
@@ -374,9 +424,10 @@ onMounted(fetchStats);
                 class="progress-bar bg-danger"
                 :style="{
                   width:
-                    (data.summary.expenses / (data.summary.gross_profit || 1)) *
-                      100 +
-                    '%',
+                    Math.min(
+                      100,
+                      (data.summary.expenses / (data.summary.gross_profit || 1)) * 100
+                    ) + '%',
                 }"
               ></div>
             </div>
@@ -460,6 +511,15 @@ onMounted(fetchStats);
         </div>
       </div>
     </div>
+
+    <!-- Отчёт по чекам — под сводкой, тот же период -->
+    <AdminInvoiceProfitReport
+      v-if="data"
+      class="mt-4"
+      :period="activePeriod"
+      :date-from="filters.date_from"
+      :date-to="filters.date_to"
+    />
   </div>
 </template>
 

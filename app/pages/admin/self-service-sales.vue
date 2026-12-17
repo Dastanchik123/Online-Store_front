@@ -103,7 +103,7 @@ const changePage = (page: number) => {
 };
 
 const paymentStatusLabel = (status: string) =>
-  ({ paid: "Оплачено", pending: "Ожидает оплаты", failed: "Отменён/не оплачен", refunded: "Возврат" })[status] ||
+  ({ paid: "Оплачено", partial: "Оплачено частично", pending: "Ожидает оплаты", failed: "Отменён/не оплачен", refunded: "Возврат" })[status] ||
   status;
 const orderStatusLabel = (status: string) =>
   ({
@@ -118,6 +118,7 @@ const orderStatusLabel = (status: string) =>
 const paymentStatusClass = (status: string) =>
   ({
     paid: "bg-success-subtle text-success",
+    partial: "bg-info-subtle text-info",
     pending: "bg-warning-subtle text-warning",
     failed: "bg-danger-subtle text-danger",
     refunded: "bg-secondary-subtle text-secondary",
@@ -129,7 +130,7 @@ watch(() => filters.value.payment_status, () => { filters.value.page = 1; fetchS
 
 <template>
   <div class="ss-sales-page p-4 animate-fade-in">
-    <div class="d-flex justify-content-between align-items-center mb-4">
+    <div class="d-flex flex-wrap gap-3 justify-content-between align-items-center mb-4">
       <div>
         <h2 class="fw-bold mb-1">Касса самообслуживания</h2>
         <p class="text-muted mb-0">Заказы, оформленные покупателями через self-service</p>
@@ -139,9 +140,9 @@ watch(() => filters.value.payment_status, () => { filters.value.page = 1; fetchS
       </NuxtLink>
     </div>
 
-    <div class="row g-4 mb-5">
-      <div class="col-md-4">
-        <div class="card border-0 shadow-sm rounded-4 p-4 h-100 bg-dark text-white shadow">
+    <div class="row g-2 g-md-4 mb-3 mb-md-5">
+      <div class="col-12 col-md-4">
+        <div class="card border-0 shadow-sm rounded-4 p-3 p-md-4 h-100 bg-dark text-white shadow">
           <div class="d-flex align-items-center mb-2 text-white-50">
             <div class="icon-box bg-white bg-opacity-25 text-white rounded-3 me-3 p-2">
               <i class="bi bi-wallet2 fs-4"></i>
@@ -152,8 +153,8 @@ watch(() => filters.value.payment_status, () => { filters.value.page = 1; fetchS
           <small class="opacity-50">За выбранный период</small>
         </div>
       </div>
-      <div class="col-md-4">
-        <div class="card border-0 shadow-sm rounded-4 p-4 h-100 bg-white">
+      <div class="col-6 col-md-4">
+        <div class="card border-0 shadow-sm rounded-4 p-3 p-md-4 h-100 bg-white">
           <div class="d-flex align-items-center mb-2">
             <div class="icon-box bg-success-subtle text-success rounded-3 me-3 p-2">
               <i class="bi bi-check-circle fs-4"></i>
@@ -164,8 +165,8 @@ watch(() => filters.value.payment_status, () => { filters.value.page = 1; fetchS
           <small class="text-muted">из {{ orders.data.length }} на странице</small>
         </div>
       </div>
-      <div class="col-md-4">
-        <div class="card border-0 shadow-sm rounded-4 p-4 h-100 bg-white">
+      <div class="col-6 col-md-4">
+        <div class="card border-0 shadow-sm rounded-4 p-3 p-md-4 h-100 bg-white">
           <div class="d-flex align-items-center mb-2">
             <div class="icon-box bg-info-subtle text-info rounded-3 me-3 p-2">
               <i class="bi bi-shop-window fs-4"></i>
@@ -179,8 +180,7 @@ watch(() => filters.value.payment_status, () => { filters.value.page = 1; fetchS
     </div>
 
     <div
-      class="card border-0 shadow-sm rounded-4 overflow-hidden d-flex flex-column"
-      style="min-height: calc(100vh - 400px); max-height: calc(100vh - 400px); background: #f8fafc;"
+      class="card border-0 shadow-sm rounded-4 overflow-hidden d-flex flex-column sales-box"
     >
       <div class="card-header bg-white p-4 border-0 shrink-0">
         <div class="row g-3">
@@ -206,7 +206,38 @@ watch(() => filters.value.payment_status, () => { filters.value.page = 1; fetchS
         </div>
       </div>
 
-      <div class="table-responsive grow overflow-auto custom-scrollbar" style="background: #f8fafc;">
+      <!-- Телефон: карточки, нажатие открывает детали -->
+      <div class="d-md-none">
+        <div v-if="isLoading" class="text-center py-4">
+          <span class="spinner-border text-primary spinner-border-sm me-2"></span>Загрузка...
+        </div>
+        <div v-else-if="visibleOrders.length === 0" class="adm-empty">Заказов за выбранный период не найдено</div>
+        <div v-else class="adm-mlist">
+          <div
+            v-for="sale in visibleOrders"
+            :key="sale.id"
+            class="adm-mcard clickable"
+            role="button"
+            @click="openDetails(sale)"
+          >
+            <div class="adm-mline">
+              <span class="adm-mtitle">#{{ sale.order_number }}</span>
+              <span class="adm-mval">{{ formatPrice(sale.total) }}</span>
+            </div>
+            <div class="adm-mline">
+              <span class="adm-msub">
+                {{ new Date(sale.created_at).toLocaleString("ru-RU", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) }}
+                · {{ sale.terminal_id || "—" }} · {{ orderStatusLabel(sale.status) }}
+              </span>
+              <span class="badge rounded-pill" :class="paymentStatusClass(sale.payment_status)">
+                {{ paymentStatusLabel(sale.payment_status) }}
+              </span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="table-responsive grow overflow-auto custom-scrollbar d-none d-md-block" style="background: #f8fafc;">
         <table class="table table-hover align-middle mb-0">
           <thead class="bg-light">
             <tr>
@@ -250,7 +281,7 @@ watch(() => filters.value.payment_status, () => { filters.value.page = 1; fetchS
         </table>
       </div>
 
-      <div class="d-flex justify-content-between align-items-center p-4 border-top bg-light flex-shrink-0">
+      <div class="d-flex flex-wrap gap-2 justify-content-between align-items-center p-3 p-md-4 border-top bg-light flex-shrink-0">
         <span class="text-muted small">Показано {{ orders.data.length }} из {{ orders.total }} записей</span>
         <nav v-if="orders.last_page > 1">
           <ul class="pagination pagination-sm mb-0 shadow-sm">
@@ -335,6 +366,17 @@ watch(() => filters.value.payment_status, () => { filters.value.page = 1; fetchS
 </template>
 
 <style scoped>
+.sales-box {
+  min-height: calc(100vh - 400px);
+  max-height: calc(100vh - 400px);
+  background: #f8fafc;
+}
+@media (max-width: 767.98px) {
+  .sales-box {
+    min-height: 0;
+    max-height: none;
+  }
+}
 .ss-sales-page { background: #f8fafc; min-height: 100vh; }
 .icon-box { width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; }
 

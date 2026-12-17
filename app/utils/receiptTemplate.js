@@ -116,6 +116,7 @@ export const groupReceiptItems = (items) => {
       item.product_id ?? item.product?.id ?? "",
       item.product_name || item.name || "",
       Number(item.price) || 0,
+      Number(item.original_price) || 0,
       item.is_package ? 1 : 0,
     ].join("|");
     const quantity = parseFloat(item.quantity) || 0;
@@ -127,6 +128,26 @@ export const groupReceiptItems = (items) => {
     }
   }
   return [...groups.values()];
+};
+
+// Скидка по товару (цена со скидкой из карточки): строка под позицией —
+// сколько сомов скинули на всё количество. Нет original_price — ничего не печатаем.
+const itemDiscountAmount = (item) => {
+  const original = Number(item.original_price);
+  const price = Number(item.price);
+  const quantity = parseFloat(item.quantity) || 0;
+  if (!(original > price)) return 0;
+  return Math.round((original - price) * quantity * 100) / 100;
+};
+
+const itemDiscountRowHtml = (item) => {
+  const amount = itemDiscountAmount(item);
+  if (amount <= 0) return '';
+  return `
+      <tr>
+        <td class="item-name" colspan="4" style="font-size: 11px;">скидка (было ${Math.round(item.original_price)})</td>
+        <td class="num sum" style="font-size: 11px;">-${formatReceiptMoney(amount)}</td>
+      </tr>`;
 };
 
 export const generateReceiptHtml = (order, settings = {}) => {
@@ -141,7 +162,7 @@ export const generateReceiptHtml = (order, settings = {}) => {
         <td class="num" style="padding-left: 2mm; width: 1%;">${escapeHtml(itemUnit)}</td>
         <td class="num" style="text-align: right; padding-left: 1.5mm;">${Math.round(item.price)}</td>
         <td class="num sum">${Math.round(item.price * item.quantity)}</td>
-      </tr>
+      </tr>${itemDiscountRowHtml(item)}
     `;
   }).join('');
 
@@ -183,7 +204,7 @@ export const generateReceiptHtml = (order, settings = {}) => {
     card: 'Картой',
   };
   const paymentText = paymentLabels[order.payment_method] || order.payment_method || 'Не указан';
-  const paidText = order.payment_status === 'paid' ? 'Оплачен' : 'Не оплачен';
+  const paidText = order.payment_status === 'paid' ? 'Оплачен' : order.payment_status === 'partial' ? 'Оплачен частично' : 'Не оплачен';
   const infoRow = (label, value) =>
     value ? `<div class="info-row"><span>${label}</span><span>${escapeHtml(value)}</span></div>` : '';
 
@@ -246,6 +267,7 @@ export const generateReceiptHtml = (order, settings = {}) => {
           <tbody>${itemsHtml}</tbody>
         </table>
         <div class="divider"></div>
+        ${Number(order.items_discount) > 0 ? `<div class="pay-row"><span>Скидка на товары</span><span>-${formatReceiptMoney(order.items_discount)}</span></div>` : ''}
         ${order.discount > 0 ? `<div class="pay-row"><span>Скидка</span><span>-${formatReceiptMoney(order.discount)}</span></div>` : ''}
         ${isOnline && shipping > 0 ? `<div class="pay-row"><span>Доставка</span><span>${formatReceiptMoney(shipping)}</span></div>` : ''}
         <div class="total-row">
@@ -260,6 +282,81 @@ export const generateReceiptHtml = (order, settings = {}) => {
         </div>
         <div style="margin-top: 4mm; border-bottom: 2px solid #000;"></div>
         ${receiptQrPlaceholder(order, settings)}
+      </body>
+      </html>
+    `;
+};
+
+// Квитанция об оплате долга — та же лента и тот же стиль, что у чека. Все цифры
+// приходят готовыми с сервера (GET accounting/debts/payments/{id}/receipt):
+// здесь только оформление, ничего не досчитываем.
+export const generateDebtReceiptHtml = (receipt, settings = {}, options = {}) => {
+  const shopName = escapeHtml(settings.receipt_title || settings.site_name || 'МОЙ МАГАЗИН');
+  const paidAt = receipt.paid_at ? new Date(receipt.paid_at) : new Date();
+  const dateStr = (isNaN(paidAt.getTime()) ? new Date() : paidAt).toLocaleString('ru-RU');
+  const money = formatReceiptMoney;
+  const row = (label, value, strong) =>
+    `<div class="pay-row${strong ? ' bold' : ''}"><span>${label}</span><span>${value}</span></div>`;
+
+  // Без разбивки по заказам — только итоги по долгам этой оплаты
+  const sum = (key) => (receipt.lines || []).reduce((acc, line) => acc + (Number(line[key]) || 0), 0);
+  const orderTotal = sum('debt_total');
+  const paidBefore = sum('paid_before');
+  const left = Math.round(sum('remaining') * 100) / 100;
+  // Долг клиента может быть больше: есть долги, которых эта оплата не касалась
+  const clientLeft = Number(receipt.client_remaining) || 0;
+  const hasOtherDebt = clientLeft - left > 0.005;
+  const clientLabel = receipt.client_remaining_is_current ? 'Всего долг сейчас' : 'Всего долг клиента';
+  const method = receipt.method === 'qr' ? 'Безналичные (QR)' : 'Наличные';
+  const cashier = escapeHtml(receipt.cashier_name || '');
+  const phone = escapeHtml(receipt.customer?.phone || '');
+
+  return `
+      <!DOCTYPE html>
+      <html>
+      <head>
+        <meta charset="utf-8">
+        <meta name="print-roll-width-mm" content="80">
+        <style>${RECEIPT_BASE_CSS}
+          .divider { border-top: 1px dashed #000; margin: 2mm 0; }
+          .pay-row { display: flex; justify-content: space-between; gap: 2mm; font-size: 13px; }
+          .pay-row span:last-child { text-align: right; overflow-wrap: anywhere; }
+          .total-row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; column-gap: 2mm; font-size: 17px; font-weight: 700; line-height: 1.2; margin-bottom: 1mm; }
+          .total-row span:last-child { margin-left: auto; }
+          .title { font-size: 15px; font-weight: 700; margin-top: 1.5mm; }
+          .sign { display: flex; align-items: flex-end; gap: 2mm; font-size: 13px; margin-top: 7mm; }
+          .sign i { flex: 1; border-bottom: 1px solid #000; }
+        </style>
+      </head>
+      <body>
+        ${options.copy ? '<div class="center" style="font-size: 16px; font-weight: 700; border: 2px solid #000; margin-bottom: 2mm;">КОПИЯ</div>' : ''}
+        <div class="center">
+          <div style="font-size: 20px; font-weight: 700; line-height: 1.15;">${shopName}</div>
+          <div class="title">КВИТАНЦИЯ<br>ОБ ОПЛАТЕ ДОЛГА</div>
+          <div style="font-size: 13px; font-weight: 700;">№ ${escapeHtml(receipt.number)}</div>
+          <div style="font-size: 12px;">${dateStr}</div>
+        </div>
+        <div class="divider"></div>
+        ${row('Клиент', escapeHtml(receipt.customer?.name || ''), true)}
+        ${phone ? row('Телефон', phone) : ''}
+        ${cashier ? row('Принял', cashier) : ''}
+        ${row('Способ оплаты', method)}
+        <div class="divider"></div>
+        ${row('Сумма заказа', money(orderTotal))}
+        ${row('Оплачено ранее', money(paidBefore))}
+        <div class="divider"></div>
+        <div class="total-row">
+          <span>ОПЛАЧЕНО:</span>
+          <span>${money(receipt.paid_total)}</span>
+        </div>
+        ${left > 0 || hasOtherDebt
+          ? `<div class="total-row"><span>ОСТАТОК ДОЛГА:</span><span>${money(left)}</span></div>`
+          : '<div class="total-row" style="justify-content: center;"><span style="margin: 0;">ДОЛГ ПОГАШЕН</span></div>'}
+        ${hasOtherDebt ? row(clientLabel, money(clientLeft), true) : ''}
+        <div class="sign"><span>Кассир</span><i></i></div>
+        <div class="sign"><span>Клиент</span><i></i></div>
+        <div class="center" style="font-size: 12px; margin-top: 4mm;">Сохраните квитанцию<br>СПАСИБО ЗА ОПЛАТУ!</div>
+        <div style="margin-top: 4mm; border-bottom: 2px solid #000;"></div>
       </body>
       </html>
     `;

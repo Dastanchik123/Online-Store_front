@@ -39,6 +39,15 @@ export const usePos = () => {
     return await apiFetch(`/pos/sales/${orderId}/qr`, { method: "POST" });
   };
 
+  // Вместо QR покупатель платит наличными — тем же чеком. cashAmount —
+  // сколько он дал (сдачу посчитает сервер)
+  const paySaleInCash = async (orderId: number | string, cashAmount: number) => {
+    return await apiFetch(`/pos/sales/${orderId}/cash`, {
+      method: "POST",
+      body: { cash_amount: cashAmount },
+    });
+  };
+
   const getProducts = async (query: string) => {
     return await apiFetch(`/pos/products/search?q=${encodeURIComponent(query)}`);
   };
@@ -57,8 +66,29 @@ export const usePos = () => {
 
   // Новый покупатель с кассы (имя + номер). Номер уже есть — вернётся
   // существующий клиент (existing: true)
-  const createCustomer = async (data: { name: string; phone: string }) => {
-    return await apiFetch("/pos/customers", { method: "POST", body: data });
+  const createCustomer = async (data: { name: string; phone: string; photo?: File | null }) => {
+    // С фото — multipart, без фото — обычный JSON
+    if (data.photo) {
+      const form = new FormData();
+      form.append("name", data.name);
+      form.append("phone", data.phone);
+      form.append("photo", data.photo);
+      return await apiFetch("/pos/customers", { method: "POST", body: form });
+    }
+    return await apiFetch("/pos/customers", {
+      method: "POST",
+      body: { name: data.name, phone: data.phone },
+    });
+  };
+
+  // Фото должника: добавить или заменить у существующего клиента
+  const setCustomerPhoto = async (customerId: number, photo: File) => {
+    const form = new FormData();
+    form.append("photo", photo);
+    return await apiFetch(`/pos/customers/${customerId}/photo`, {
+      method: "POST",
+      body: form,
+    });
   };
 
   // Покупатель собрал корзину на /tsd и показывает QR с кассы — касса
@@ -77,10 +107,12 @@ export const usePos = () => {
     getSaleStatus,
     cancelSale,
     regenerateSaleQr,
+    paySaleInCash,
     getProducts,
     getAllProducts,
     searchUsers,
     createCustomer,
+    setCustomerPhoto,
     redeemCheckoutQr,
   };
 };

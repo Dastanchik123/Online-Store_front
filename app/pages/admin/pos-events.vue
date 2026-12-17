@@ -169,8 +169,18 @@ onMounted(load);
       </span>
     </div>
 
-    <div v-if="byCashier.length" class="card border-0 shadow-sm rounded-4 mb-4">
-      <div class="table-responsive">
+    <div v-if="byCashier.length" class="card border-0 shadow-sm rounded-4 mb-4 overflow-hidden">
+      <!-- Телефон: по карточке на кассира -->
+      <div class="adm-mlist d-md-none">
+        <div v-for="row in byCashier" :key="row.id" class="adm-mcard">
+          <div class="adm-mtitle">{{ row.name }}</div>
+          <div v-for="g in row.groups" :key="g.key" class="adm-kv">
+            <span>{{ GROUPS.find((x) => x.key === g.key)?.label }} · {{ g.count }} раз</span>
+            <span>{{ money(g.amount) }}</span>
+          </div>
+        </div>
+      </div>
+      <div class="table-responsive d-none d-md-block">
         <table class="table align-middle mb-0">
           <thead>
             <tr class="small text-muted">
@@ -191,8 +201,35 @@ onMounted(load);
       </div>
     </div>
 
-    <div class="card border-0 shadow-sm rounded-4">
-      <div class="table-responsive">
+    <div class="card border-0 shadow-sm rounded-4 overflow-hidden">
+      <div class="d-md-none">
+        <div v-if="isLoading" class="text-center py-4">
+          <span class="spinner-border text-primary" role="status"></span>
+        </div>
+        <div v-else-if="data.events.data.length === 0" class="adm-empty">За этот период записей нет</div>
+        <div v-else class="adm-mlist">
+          <div v-for="event in data.events.data" :key="event.id" class="adm-mcard">
+            <div class="adm-mline">
+              <span class="adm-mtitle">
+                <span class="badge me-1" :class="TYPES[event.type]?.badge">
+                  {{ TYPES[event.type]?.label || event.type }}
+                </span>
+                {{ event.user?.name || "Неизвестно" }}
+              </span>
+              <span class="adm-mval">{{ money(event.amount) }}</span>
+            </div>
+            <div class="adm-msub">
+              {{ formatTime(event.occurred_at) }} · {{ event.register === "wpf" ? "касса Windows" : "веб-касса" }}
+              <template v-if="event.receipt_number"> · чек №{{ event.receipt_number }}</template>
+              <span v-if="event.held_state" class="badge ms-1" :class="HELD_STATES[event.held_state]?.badge">
+                {{ HELD_STATES[event.held_state]?.label }}
+              </span>
+            </div>
+            <div v-if="describe(event)" class="small text-body-secondary">{{ describe(event) }}</div>
+          </div>
+        </div>
+      </div>
+      <div class="table-responsive d-none d-md-block">
         <table class="table table-hover align-middle mb-0">
           <thead>
             <tr class="small text-muted">

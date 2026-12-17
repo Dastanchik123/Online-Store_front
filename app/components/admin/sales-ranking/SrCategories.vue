@@ -65,7 +65,7 @@ const leaderTxt = (l: any) => (l ? `${l.name} · ${fmtQty(l.units)}${l.unit && l
           <div v-if="showSplit" class="sr-legend" style="margin-top: 16px"><span><i class="c-cashier" />Обычная касса</span><span><i class="c-self" />Самообслуживание</span></div>
 
           <div class="sr-table-wrap" style="margin-top: 24px">
-            <table class="sr-table" style="min-width: 960px">
+            <table class="sr-table sr-table--cards" style="--sr-table-min: 960px">
               <thead>
                 <tr>
                   <th class="sticky">Категория</th>
@@ -91,14 +91,14 @@ const leaderTxt = (l: any) => (l ? `${l.name} · ${fmtQty(l.units)}${l.unit && l
                       <button type="button" class="sr-sortbtn" style="font-size: 14px; color: var(--sr-text)" :title="`Показать товары категории «${r.name}»`" @click="emit('select', r.id)">{{ r.name }}</button>
                     </span>
                   </td>
-                  <td class="num">{{ fmtInt(r.products_sold) }}</td>
-                  <td class="num">{{ fmtQty(r.units) }}</td>
-                  <td class="num">{{ fmtMoney(r.revenue, currency) }}</td>
-                  <td class="num">{{ fmtPct(r.share_revenue) }}</td>
-                  <td v-if="compare" class="num"><SrDelta :pct="r.change_pct" label="Изменение" /></td>
-                  <td class="num">{{ fmtPct(r.ss_share, 0) }}</td>
-                  <td><button v-if="r.leader" type="button" class="sr-sortbtn" style="font-size: 13px; color: var(--sr-text)" @click="emit('open', r.leader.id)">{{ leaderTxt(r.leader) }}</button><span v-else>—</span></td>
-                  <td><button v-if="r.ss_leader" type="button" class="sr-sortbtn" style="font-size: 13px; color: var(--sr-text)" @click="emit('open', r.ss_leader.id)">{{ leaderTxt(r.ss_leader) }}</button><span v-else>—</span></td>
+                  <td class="num" data-label="Товаров">{{ fmtInt(r.products_sold) }}</td>
+                  <td class="num" data-label="Продано">{{ fmtQty(r.units) }}</td>
+                  <td class="num" data-label="Выручка">{{ fmtMoney(r.revenue, currency) }}</td>
+                  <td class="num" data-label="Доля">{{ fmtPct(r.share_revenue) }}</td>
+                  <td v-if="compare" class="num" data-label="Изменение"><SrDelta :pct="r.change_pct" label="Изменение" /></td>
+                  <td class="num" data-label="Самообсл.">{{ fmtPct(r.ss_share, 0) }}</td>
+                  <td class="wide" data-label="Лидер"><button v-if="r.leader" type="button" class="sr-sortbtn" style="font-size: 13px; color: var(--sr-text)" @click="emit('open', r.leader.id)">{{ leaderTxt(r.leader) }}</button><span v-else>—</span></td>
+                  <td class="wide" data-label="Лидер на самообсл."><button v-if="r.ss_leader" type="button" class="sr-sortbtn" style="font-size: 13px; color: var(--sr-text)" @click="emit('open', r.ss_leader.id)">{{ leaderTxt(r.ss_leader) }}</button><span v-else>—</span></td>
                 </tr>
               </tbody>
             </table>

@@ -90,6 +90,7 @@ const openCreateModal = () => {
     role: "user",
     phone: "",
     terminal_id: "",
+    avatar: null,
   };
   formErrors.value = {};
   shakeFields.value = [];
@@ -167,6 +168,13 @@ const buildPayload = () => {
   if (isStaffRole.value) {
     payload.email = f.email.trim();
     payload.password = f.password;
+  }
+  // С фото — multipart (FormData), без фото — обычный JSON
+  if (f.avatar) {
+    const form = new FormData();
+    Object.entries(payload).forEach(([k, v]) => form.append(k, v));
+    form.append("avatar", f.avatar);
+    return form;
   }
   return payload;
 };
@@ -509,6 +517,10 @@ onMounted(() => {
           placeholder="Минимум 8 символов"
         />
         <div v-if="formErrors.password" class="field-error">{{ formErrors.password }}</div>
+      </div>
+      <div class="mb-3">
+        <label class="form-label">Фото</label>
+        <CommonPhotoPicker v-model="createModal.form.avatar" :size="64" />
       </div>
       <div class="mb-3">
         <label class="form-label">Роль</label>

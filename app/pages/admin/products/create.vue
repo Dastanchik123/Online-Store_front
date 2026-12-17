@@ -9,6 +9,12 @@ const uiStore = useUiStore();
 const productsStore = useProductsStore();
 const { createProduct, getCategories, generateSku, generateAiDescription } = useProducts();
 const router = useRouter();
+const route = useRoute();
+
+// Переход со страницы «Начальные остатки»: поиск превращается в артикул (если похож на код) или название
+const fromOpening = route.query.back === "opening-balance";
+const presetQ = typeof route.query.q === "string" ? route.query.q.trim() : "";
+const presetIsCode = /^[A-Za-z0-9\-_.]{4,}$/.test(presetQ) && /\d/.test(presetQ);
 
 const categories = ref([]);
 const isLoading = ref(false);
@@ -16,9 +22,8 @@ const isGeneratingDescription = ref(false);
 const errors = ref({});
 
 const form = ref({
-  name: "",
-  sku: "",
-  purchase_price: "",
+  name: presetQ && !presetIsCode ? presetQ : "",
+  sku: presetQ && presetIsCode ? presetQ : "",
   price: "",
   sale_price: "",
   category_id: "",
@@ -29,11 +34,9 @@ const form = ref({
   in_stock: true,
   dimensions: "",
   unit: "шт",
-  stock_quantity: 0,
   package_unit: null,
   package_size: null,
   package_price: null,
-  package_purchase_price: null,
 });
 
 const UNIT_OPTIONS = ["шт", "уп", "кг", "г", "л", "м", "м²", "м³", "пара", "компл", "рулон", "мешок", "бухта"];
@@ -44,7 +47,6 @@ watch(sellByPackage, (enabled) => {
     form.value.package_unit = null;
     form.value.package_size = null;
     form.value.package_price = null;
-    form.value.package_purchase_price = null;
   } else {
     if (!form.value.package_unit) form.value.package_unit = "рулон";
     if (!form.value.package_size) form.value.package_size = 1;
@@ -206,7 +208,12 @@ const handleSubmit = async () => {
 
     await createProduct(formData);
     uiStore.success("Товар успешно создан");
-    router.push("/admin/products");
+    if (fromOpening) {
+      const q = form.value.sku || form.value.name;
+      router.push({ path: "/admin/opening-balance", query: { q, all: "1" } });
+    } else {
+      router.push("/admin/products");
+    }
   } catch (error) {
     if (error.data && error.data.errors) {
       errors.value = error.data.errors;
@@ -232,8 +239,11 @@ onMounted(() => {
   <div class="container-fluid p-4">
     <div class="d-flex justify-content-between align-items-center mb-4">
       <h1 class="h3 text-gray-800">Создание нового товара</h1>
-      <NuxtLink to="/admin/products" class="btn btn-link text-decoration-none">
-        &larr; Назад к списку
+      <NuxtLink
+        :to="fromOpening ? '/admin/opening-balance' : '/admin/products'"
+        class="btn btn-link text-decoration-none"
+      >
+        &larr; {{ fromOpening ? "Назад к начальным остаткам" : "Назад к списку" }}
       </NuxtLink>
     </div>
 
@@ -265,6 +275,10 @@ onMounted(() => {
                   class="form-control"
                   :class="{ 'is-invalid': errors.sku }"
                   required
+                />
+                <CommonBarcodeCameraButton
+                  class="btn btn-outline-primary"
+                  @scan="(code) => (form.sku = code)"
                 />
                 <button
                   type="button"
@@ -330,23 +344,6 @@ onMounted(() => {
           
           <div class="row g-3 mb-4">
             <div class="col-md-3">
-              <label class="form-label">Закупочная цена</label>
-              <div class="input-group">
-                <input
-                  v-model="form.purchase_price"
-                  type="number"
-                  step="0.01"
-                  class="form-control"
-                  :class="{ 'is-invalid': errors.purchase_price }"
-                />
-                <span class="input-group-text">сом</span>
-              </div>
-              <div v-if="errors.purchase_price" class="text-danger small">
-                {{ errors.purchase_price[0] }}
-              </div>
-            </div>
-
-            <div class="col-md-3">
               <label class="form-label">Цена продажи *</label>
               <div class="input-group">
                 <input
@@ -378,22 +375,12 @@ onMounted(() => {
             </div>
 
             <div class="col-md-3">
-              <label class="form-label">Начальный остаток</label>
-              <div class="input-group">
-                <input
-                  v-model.number="form.stock_quantity"
-                  type="number"
-                  step="0.001"
-                  class="form-control"
-                  placeholder="0"
-                  min="0"
-                />
-                <select v-model="form.unit" class="form-select" style="max-width: 90px;">
-                  <option v-for="u in UNIT_OPTIONS" :key="u" :value="u">{{ u }}</option>
-                </select>
-              </div>
+              <label class="form-label">Единица измерения</label>
+              <select v-model="form.unit" class="form-select">
+                <option v-for="u in UNIT_OPTIONS" :key="u" :value="u">{{ u }}</option>
+              </select>
               <div class="form-text text-muted" style="font-size: 0.75rem">
-                Только при создании
+                Остаток — через начальные остатки, закупку или инвентаризацию
               </div>
             </div>
           </div>
@@ -435,24 +422,6 @@ onMounted(() => {
                 <div class="form-text text-muted" style="font-size: 0.75rem">
                   1 — упаковка равна одной штуке. Увеличьте, если в упаковке
                   несколько единиц (например, рулон = 40 м)
-                </div>
-              </div>
-              <div class="col-md-6">
-                <label class="form-label">Закупочная цена за упаковку</label>
-                <div class="input-group">
-                  <input
-                    v-model.number="form.package_purchase_price"
-                    type="number"
-                    step="0.01"
-                    min="0"
-                    class="form-control"
-                    :class="{ 'is-invalid': errors.package_purchase_price }"
-                    placeholder="Напр. 350"
-                  />
-                  <span class="input-group-text">сом</span>
-                </div>
-                <div v-if="errors.package_purchase_price" class="text-danger small">
-                  {{ errors.package_purchase_price[0] }}
                 </div>
               </div>
               <div class="col-md-6">
@@ -531,6 +500,21 @@ onMounted(() => {
                 class="form-control"
                 accept="image/*"
               />
+              <button
+                type="button"
+                class="btn btn-outline-primary btn-sm mt-2"
+                @click="$refs.mainCamera.click()"
+              >
+                <i class="bi bi-camera-fill me-1"></i>Сфотографировать
+              </button>
+              <input
+                ref="mainCamera"
+                @change="handleFileUpload"
+                type="file"
+                class="d-none"
+                accept="image/*"
+                capture="environment"
+              />
             </div>
 
             <div v-if="imagePreview" class="mt-2">
@@ -552,6 +536,21 @@ onMounted(() => {
                 class="form-control"
                 accept="image/*"
                 multiple
+              />
+              <button
+                type="button"
+                class="btn btn-outline-primary btn-sm mt-2"
+                @click="$refs.galleryCamera.click()"
+              >
+                <i class="bi bi-camera-fill me-1"></i>Сфотографировать
+              </button>
+              <input
+                ref="galleryCamera"
+                @change="handleGalleryUpload"
+                type="file"
+                class="d-none"
+                accept="image/*"
+                capture="environment"
               />
             </div>
             

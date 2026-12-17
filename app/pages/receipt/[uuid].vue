@@ -49,6 +49,7 @@ const statusBadge = computed(() => {
   if (!r) return null;
   if (STATUS_LABELS[r.status]) return STATUS_LABELS[r.status];
   if (r.payment_status === "paid") return { text: "Оплачен", cls: "bg-success-subtle text-success-emphasis" };
+  if (r.payment_status === "partial") return { text: "Оплачен частично", cls: "bg-info-subtle text-info-emphasis" };
   return null;
 });
 
@@ -108,6 +109,9 @@ const printReceipt = () => window.print();
             <tr v-for="(item, i) in receipt.items" :key="i">
               <td>
                 {{ item.name }}
+                <div v-if="item.original_price > item.price" class="small text-success">
+                  Скидка −{{ money((item.original_price - item.price) * item.quantity) }} (было {{ money(item.original_price) }})
+                </div>
                 <div v-if="item.refunded_quantity > 0" class="small text-danger">
                   Возвращено: {{ qty(item.refunded_quantity) }} {{ item.unit }}
                 </div>
@@ -120,9 +124,13 @@ const printReceipt = () => window.print();
         </table>
 
         <div class="small">
-          <div v-if="receipt.discount > 0" class="d-flex justify-content-between">
+          <div v-if="receipt.discount > 0 || receipt.items_discount > 0" class="d-flex justify-content-between">
             <span class="text-muted">Сумма без скидки</span>
-            <span>{{ money(receipt.subtotal) }} {{ currency }}</span>
+            <span>{{ money(Number(receipt.subtotal) + Number(receipt.items_discount || 0)) }} {{ currency }}</span>
+          </div>
+          <div v-if="receipt.items_discount > 0" class="d-flex justify-content-between">
+            <span class="text-muted">Скидка на товары</span>
+            <span>−{{ money(receipt.items_discount) }} {{ currency }}</span>
           </div>
           <div v-if="receipt.discount > 0" class="d-flex justify-content-between">
             <span class="text-muted">Скидка</span>

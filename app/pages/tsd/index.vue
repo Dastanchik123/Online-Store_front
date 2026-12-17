@@ -489,6 +489,15 @@ const handleGlobalScannerKeydown = (e) => {
 };
 
 onMounted(() => window.addEventListener("keydown", handleGlobalScannerKeydown));
+
+// Профиль сотрудника догружается после открытия страницы и перерисовывает
+// шапку — возвращаем фокус в поле скана, если он ушёл не в другое поле
+watch(
+  () => authStore.user?.id,
+  () => {
+    if (!isEditableTarget(document.activeElement)) focusScan();
+  },
+);
 onBeforeUnmount(() =>
   window.removeEventListener("keydown", handleGlobalScannerKeydown)
 );
@@ -502,7 +511,9 @@ onBeforeUnmount(() =>
       </NuxtLink>
       <div class="header-title">
         <div class="fw-bold">Сканер товаров</div>
-        <small class="opacity-75">{{ authStore.user?.name }}</small>
+        <!-- Пробел, пока имя грузится: строка не появляется позже и не сдвигает
+             поле скана (первый скан сразу после открытия попадал мимо) -->
+        <small class="opacity-75">{{ authStore.user?.name || "\u00a0" }}</small>
       </div>
       <NuxtLink to="/cart" class="cart-link position-relative">
         <i class="bi bi-cart"></i>

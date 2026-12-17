@@ -38,7 +38,8 @@ const countItems = computed(() =>
 const countedIds = computed(() => new Set(count.value.items.map((i) => i.product_id)));
 
 // Разница с округлением до 2 знаков: без него JS даёт 28.299999999999997
-const round2 = (n) => Math.round(Number(n) * 100) / 100;
+// Остаток бывает с 3 знаками (кг, м)
+const round2 = (n) => Math.round(Number(n) * 1000) / 1000;
 const diffOf = (item) => round2(Number(item.counted_quantity) - Number(item.product?.stock_quantity || 0));
 
 const loadCount = async () => {
@@ -157,13 +158,12 @@ const filteredProducts = computed(() => {
   if (!isSearching.value && !searchProductQuery.value) return [];
 
   if (!searchProductQuery.value) return products.value.slice(0, 20);
-  return products.value
-    .filter(
-      (p) =>
-        p.name.toLowerCase().includes(searchProductQuery.value.toLowerCase()) ||
-        p.sku?.toLowerCase().includes(searchProductQuery.value.toLowerCase())
-    )
-    .slice(0, 100);
+  const q = normalizeSearchText(searchProductQuery.value);
+  const direct = products.value.filter(
+    (p) => normalizeSearchText(p.name).includes(q) || normalizeSearchText(p.sku).includes(q),
+  );
+  // Точного нет — показываем похожие названия (опечатка, не тот регистр)
+  return (direct.length ? direct : fuzzyFilter(products.value, q)).slice(0, 100);
 });
 
 
@@ -197,6 +197,11 @@ const isBarcodeLookup = ref(false);
 
 // Сканер штрихкода эмулирует клавиатуру: печатает код в фокусированное поле
 // и шлёт Enter — по нему ищем точное совпадение SKU/штрихкода
+const handleCameraScan = (code) => {
+  searchProductQuery.value = code;
+  handleSearchEnter();
+};
+
 const handleSearchEnter = async () => {
   const query = searchProductQuery.value.trim();
   if (!query) return;
@@ -320,6 +325,7 @@ onMounted(async () => {
                   @blur="closeSearch"
                   @keydown.enter.prevent="handleSearchEnter"
                 />
+                <CommonBarcodeCameraButton class="btn btn-primary border-0 px-3" @scan="handleCameraScan" />
               </div>
 
               <div

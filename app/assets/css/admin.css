@@ -316,6 +316,62 @@
   height: 32px;
 }
 
+/* Телефон: кнопки в карточках под палец (не меньше 40px) */
+@media (max-width: 767.98px) {
+  .adm-mcard .adm-ico,
+  .adm-mactions .adm-ico {
+    width: 40px;
+    height: 40px;
+    font-size: 1.05rem;
+    border-radius: 10px;
+  }
+}
+
+/* Подписанные кнопки во всю ширину карточки (звонок, WhatsApp, отчёт...) */
+.adm-mbtns {
+  display: flex;
+  gap: 0.5rem;
+  margin-top: 0.25rem;
+}
+.adm-mbtns > .btn,
+.adm-mbtns > a.btn {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  font-weight: 600;
+  white-space: nowrap;
+  border-radius: 12px;
+}
+.btn-wa {
+  background: #25d366;
+  border-color: #25d366;
+  color: #fff;
+}
+.btn-wa:hover,
+.btn-wa:active {
+  background: #1ebe5b !important;
+  border-color: #1ebe5b !important;
+  color: #fff !important;
+}
+/* Строка «подпись — значение» внутри карточки */
+.adm-kv {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+  font-size: 0.8125rem;
+}
+.adm-kv > span:first-child {
+  color: #64748b;
+}
+.adm-kv > span:last-child {
+  text-align: right;
+  font-weight: 600;
+}
+
 .adm-empty {
   padding: 2.5rem 1rem;
   text-align: center;

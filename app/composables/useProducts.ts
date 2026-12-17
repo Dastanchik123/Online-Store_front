@@ -180,6 +180,7 @@ export const useProducts = () => {
   const downloadProductsExcel = async (
     params: {
       category_id?: number;
+      is_active?: boolean;
       in_stock?: boolean;
       search?: string;
     } = {}

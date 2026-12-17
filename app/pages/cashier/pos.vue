@@ -129,6 +129,16 @@ const handleGlobalKeyDown = async (e) => {
   // Окно смены (сумма, X/Z-отчёт) обрабатывает клавиши само
   if (shiftModalOpen.value) return;
 
+  // Вопрос о печати чека: Enter — печатать, Esc — не печатать
+  if (printAsk.value) {
+    e.preventDefault();
+    if (e.repeat) return;
+    if (key === "Escape") answerPrint(false);
+    else if (key === "Enter" && Date.now() - lastCharAt > 300) answerPrint(true);
+    else if (key.length === 1) lastCharAt = Date.now();
+    return;
+  }
+
   // Модалка отмены товара перехватывает клавиатуру целиком, чтобы
   // сканер штрихкода не срабатывал как обычное добавление в чек.
   if (showCancelModal.value) {
@@ -139,8 +149,27 @@ const handleGlobalKeyDown = async (e) => {
     return;
   }
 
-  // Пока ждём оплату по QR — касса заблокирована: чек уже создан на сервере
+  // Пока ждём оплату по QR — касса заблокирована: чек уже создан на сервере.
+  // Клавиши как на главном экране: F5 — наличные, F6 — QR
   if (qrSale.value) {
+    if (key === "F5" || key === "F6" || key === "Escape") {
+      // И без действия: F5 перезагрузил бы страницу и закрыл окно ожидания
+      e.preventDefault();
+      if (e.repeat) return;
+      if (ui.confirm.isOpen) {
+        // Esc в вопросе «Отменить продажу?» — не отменять
+        if (key === "Escape") ui.handleConfirm(false);
+        return;
+      }
+      if (qrBusy.value) return;
+      if (key === "Escape") {
+        if (qrCashMode.value) closeQrCash();
+        else cancelQrSale();
+      } else if (!qrCashMode.value) {
+        if (key === "F5") openQrCash();
+        else renewQr();
+      }
+    }
     return;
   }
 
@@ -306,7 +335,10 @@ const handleGlobalKeyDown = async (e) => {
 
   if (key === "F2") {
     e.preventDefault();
-    document.querySelector(".customer-search-input")?.focus();
+    // F2 — поле «Артикул», Shift+F2 — поиск покупателя (раньше был F2).
+    document
+      .querySelector(e.shiftKey ? ".customer-search-input" : ".article-input")
+      ?.focus();
     return;
   }
 
@@ -424,7 +456,7 @@ const handleGlobalKeyDown = async (e) => {
     // Пустой Enter не проводит продажу: иначе чек уходил без подтверждения суммы.
     // Достаточность суммы проверяет finalizeSale.
     const inTextField = document.activeElement?.closest(
-      ".search-section, .customer-search-input, #coupon-input",
+      ".search-section, .article-section, .customer-search-input, #coupon-input",
     );
     const amountEntered =
       paymentTouched.value ||
@@ -633,6 +665,32 @@ const fetchHotProducts = async () => {
   }
 };
 
+// Отдельное поле «Артикул»: точное совпадение ID товара (или sku/штрихкода).
+const articleQuery = ref("");
+const addByArticle = async () => {
+  const code = articleQuery.value.trim();
+  if (!code) return;
+  const lower = code.toLowerCase();
+  const exact = (p) =>
+    String(p.id) === code || (p.sku && String(p.sku).toLowerCase() === lower);
+
+  let found = cachedProducts.value.find(exact);
+  if (!found && cachedProducts.value.length === 0) {
+    try {
+      found = (await getProductsSearch(code)).find(exact);
+    } catch (e) {
+      console.error(e);
+    }
+  }
+
+  if (found) {
+    addToCart(found);
+    articleQuery.value = "";
+  } else {
+    ui.addToast(`Артикул не найден: ${code}`, "error");
+  }
+};
+
 const searchProducts = async () => {
   const query = searchQuery.value.toLowerCase().trim();
   if (query.length < 2) {
@@ -644,13 +702,28 @@ const searchProducts = async () => {
   searchResultIndex.value = -1;
 
   if (cachedProducts.value.length > 0) {
+    // Ранг: 0 — артикул совпал целиком, 1 — артикул начинается с запроса,
+    // 2 — совпадение по названию или по части артикула. Внутри ранга — порядок каталога.
+    const rankOf = (p) => {
+      const sku = p.sku ? String(p.sku).toLowerCase() : "";
+      // Короткий артикул кассира = ID товара (например, 2370).
+      if (String(p.id) === query) return 0;
+      if (sku && sku === query) return 0;
+      if (sku && sku.startsWith(query)) return 1;
+      if (p.name && p.name.toLowerCase().includes(query)) return 2;
+      if (sku && sku.includes(query)) return 2;
+      return -1;
+    };
     searchResults.value = cachedProducts.value
-      .filter(
-        (p) =>
-          (p.name && p.name.toLowerCase().includes(query)) ||
-          (p.sku && String(p.sku).toLowerCase().includes(query)),
-      )
-      .slice(0, 50);
+      .map((p, i) => ({ p, i, r: rankOf(p) }))
+      .filter((x) => x.r >= 0)
+      .sort((a, b) => a.r - b.r || a.i - b.i)
+      .slice(0, 50)
+      .map((x) => x.p);
+    // Ничего не нашлось — скорее всего опечатка кассира («малоток»)
+    if (searchResults.value.length === 0) {
+      searchResults.value = fuzzyFilter(cachedProducts.value, query);
+    }
     searchResultIndex.value = searchResults.value.length > 0 ? 0 : -1;
     return;
   }
@@ -668,6 +741,7 @@ const searchProducts = async () => {
 };
 
 const { searchUsers: apiSearchUsers, redeemCheckoutQr } = usePos();
+const { getImageUrl: posPhotoUrl } = useImageUrl();
 const searchUsers = async () => {
   if (userSearchQuery.value.length < 2) {
     users.value = [];
@@ -1308,6 +1382,12 @@ const qrSale = ref(null);
 const qrImage = ref("");
 const qrSecondsLeft = ref(0);
 const qrBusy = ref(false);
+// Чек ждёт, а QR в банке уже закрыт: declined | expired | closed
+const qrClosedReason = ref(null);
+const qrRenewed = ref(false);
+// Растёт с каждым действием кассира: ответ опроса, отправленного раньше,
+// устарел и вернул бы прежний QR
+let qrActionSeq = 0;
 let qrPollTimer = null;
 let qrCountdownTimer = null;
 
@@ -1319,14 +1399,59 @@ const stopQrTimers = () => {
 };
 
 const qrExpired = computed(() => !!qrSale.value && qrSecondsLeft.value <= 0);
+const qrInactiveText = computed(() => {
+  if (qrClosedReason.value === "declined") return "Банк отклонил оплату";
+  if (qrClosedReason.value === "expired" || qrExpired.value) return "Срок QR истёк";
+  return qrClosedReason.value ? "Этот QR больше не действует" : "";
+});
 const qrTimeLeftLabel = computed(() => {
   const s = Math.max(qrSecondsLeft.value, 0);
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 });
 
+// ── Наличные вместо QR: тем же чеком, без отмены продажи ──
+// Больше — почти наверняка штрихкод, отсканированный в поле суммы
+const QR_CASH_MAX = 10000000;
+const qrCashMode = ref(false);
+const qrCashText = ref("");
+const qrCashInput = ref(null);
+
+// Весь чек, а в долг — только первый взнос
+const qrCashDue = computed(() => {
+  const sale = qrSale.value;
+  if (!sale) return 0;
+  return roundMoney(
+    sale.is_debt
+      ? Number(sale.cash_received || 0) + Number(sale.transfer_received || 0)
+      : Number(sale.total || 0),
+  );
+});
+
+// Пустое поле — без сдачи
+const qrCash = computed(() => {
+  const text = String(qrCashText.value ?? "").replace(/\s/g, "").replace(",", ".");
+  const received = text === "" ? qrCashDue.value : /^\d+(\.\d{1,2})?$/.test(text) ? Number(text) : NaN;
+  if (Number.isNaN(received)) return { error: "Введите сумму числом, например 1500 или 1500,50" };
+  if (received > QR_CASH_MAX) return { error: "Слишком большая сумма — возможно, в поле отсканирован штрихкод" };
+  const diff = roundMoney(received - qrCashDue.value);
+  return diff < 0 ? { short: -diff } : { received, change: diff };
+});
+
+const openQrCash = async () => {
+  qrCashText.value = "";
+  qrCashMode.value = true;
+  await nextTick();
+  qrCashInput.value?.focus();
+};
+
+const closeQrCash = () => {
+  if (!qrBusy.value) qrCashMode.value = false;
+};
+
 const showQrSale = async (sale) => {
   qrSale.value = sale;
   qrImage.value = "";
+  qrClosedReason.value = sale?.qr_closed_reason || null;
   const value = sale?.qr_payment?.qr_value;
   if (value) {
     const QRCode = (await import("qrcode")).default;
@@ -1348,10 +1473,14 @@ const QR_BANK_CHECK_EVERY = 3;
 let qrPollTick = 0;
 
 const openQrWait = async (sale) => {
+  qrRenewed.value = false;
+  qrCashMode.value = false;
   await showQrSale(sale);
   if (qrPollTimer) clearInterval(qrPollTimer);
   qrPollTick = 0;
   qrPollTimer = setInterval(() => {
+    // Идёт действие кассира — его ответ важнее опроса
+    if (qrBusy.value) return;
     qrPollTick += 1;
     pollQrSale(qrPollTick % QR_BANK_CHECK_EVERY === 0, true);
   }, QR_POLL_MS);
@@ -1359,15 +1488,58 @@ const openQrWait = async (sale) => {
 
 const closeQrWait = () => {
   stopQrTimers();
+  qrActionSeq += 1;
   qrSale.value = null;
   qrImage.value = "";
+  qrClosedReason.value = null;
+  qrCashMode.value = false;
+};
+
+// Вопрос «Распечатать чек?» после оплаты (если включён в окне «Принтер»)
+const printAsk = ref(null);
+// Когда пришёл последний символ: сканер шлёт цифры и сразу Enter —
+// такой Enter не должен считаться ответом «Да»
+let lastCharAt = 0;
+const answerPrint = async (yes) => {
+  const ask = printAsk.value;
+  printAsk.value = null;
+  document.activeElement?.blur();
+  if (yes && ask) await printReceipt(ask.order, ask.tpl);
+};
+
+// Печать после оплаты по настройкам этого компьютера: сразу, с вопросом
+// или никак
+const printAfterSale = async (order) => {
+  const prefs = getReceiptPrefs();
+  if (!prefs.print) return;
+  const tpl = localStorage.getItem("print_template") || "thermal";
+  if (prefs.ask) {
+    // Вопрос не задерживает кассу: продажа уже проведена
+    lastCharAt = 0;
+    printAsk.value = { order, tpl };
+    return;
+  }
+  await printReceipt(order, tpl);
 };
 
 const completeQrSale = async (sale) => {
+  const wasTakingCash = qrCashMode.value;
   closeQrWait();
-  ui.addToast(`Оплата по QR получена, чек #${sale.order_number}`, "success");
-  const tpl = localStorage.getItem("print_template") || "thermal";
-  await printReceipt(sale, tpl);
+  if (sale.payment_method === "cash") {
+    const change = Number(sale.change_amount) || 0;
+    savedChangeAmount.value = change;
+    ui.addToast(
+      `Чек #${sale.order_number} оплачен наличными${change > 0 ? `. Сдача: ${change.toLocaleString()} сом` : ""}`,
+      "success",
+      change > 0 ? 8000 : undefined,
+    );
+  } else {
+    ui.addToast(`Оплата по QR получена, чек #${sale.order_number}`, "success");
+    if (wasTakingCash) {
+      ui.addToast("Чек оплачен по QR. Если уже взяли наличные, верните их покупателю.", "warning", 8000);
+    }
+  }
+  await printAfterSale(sale);
   resetPos();
 };
 
@@ -1385,15 +1557,25 @@ const applyQrSale = async (sale) => {
     ui.addToast("Продажа отменена", "info");
     return true;
   }
+  if (qrSale.value && sale.awaiting_payment) {
+    if (sale.qr_closed_reason) {
+      qrClosedReason.value = sale.qr_closed_reason;
+    } else if (sale.qr_payment && sale.qr_payment.id !== qrSale.value.qr_payment?.id) {
+      // QR перевыпустили из другого окна — показываем действующий
+      await showQrSale(sale);
+    }
+  }
   return false;
 };
 
 // silent — фоновая проверка у банка без тостов при ошибке (вебхук мог не дойти)
 const pollQrSale = async (askProvider, silent = false) => {
   if (!qrSale.value) return;
+  const seq = qrActionSeq;
   try {
     const { getSaleStatus } = usePos();
-    await applyQrSale(await getSaleStatus(qrSale.value.id, askProvider));
+    const sale = await getSaleStatus(qrSale.value.id, askProvider);
+    if (seq === qrActionSeq) await applyQrSale(sale);
   } catch (e) {
     // Сеть — баннер «Нет связи» уже показан, опрос продолжится сам
     if (askProvider && !silent && !isNetworkError(e)) {
@@ -1406,18 +1588,21 @@ const checkQrPayment = async () => {
   qrBusy.value = true;
   try {
     await pollQrSale(true);
-    if (qrSale.value) ui.addToast("Оплата пока не поступила", "info");
+    if (qrSale.value && !qrInactiveText.value) ui.addToast("Оплата пока не поступила", "info");
   } finally {
     qrBusy.value = false;
   }
 };
 
+// Новый QR на тот же чек. Прежний сервер сначала гасит в банке
 const renewQr = async () => {
-  if (!qrSale.value) return;
+  if (!qrSale.value || qrBusy.value) return;
   qrBusy.value = true;
+  qrActionSeq += 1;
   try {
     const { regenerateSaleQr } = usePos();
     await showQrSale(await regenerateSaleQr(qrSale.value.id));
+    qrRenewed.value = true;
   } catch (e) {
     // 409 — старый QR успели оплатить: продажа уже проведена
     if (!(await applyQrSale(e.data?.order))) {
@@ -1428,18 +1613,49 @@ const renewQr = async () => {
   }
 };
 
+// Чек, ждавший QR, оплатили наличными — продажа проводится этим же чеком
+const confirmQrCash = async () => {
+  const received = qrCash.value.received;
+  if (!qrSale.value || qrBusy.value || received === undefined) return;
+  qrBusy.value = true;
+  qrActionSeq += 1;
+  try {
+    const { paySaleInCash } = usePos();
+    await applyQrSale(await paySaleInCash(qrSale.value.id, received));
+  } catch (e) {
+    if (isNetworkError(e)) {
+      // Запрос мог дойти: опрос покажет, чем закончилось
+      ui.addToast(
+        "Нет ответа сервера, оплата наличными не подтверждена. Не отдавайте товар и сдачу: касса проверяет чек.",
+        "error",
+        8000,
+      );
+    } else if (!(await applyQrSale(e.data?.order))) {
+      if (isShiftClosedError(e)) forgetShift();
+      ui.addToast(e.data?.message || "Не удалось принять наличные", "error");
+    }
+  } finally {
+    qrBusy.value = false;
+  }
+};
+
 const cancelQrSale = async () => {
-  if (!qrSale.value) return;
+  if (!qrSale.value || qrBusy.value) return;
   const cash = Number(qrSale.value.cash_received) || 0;
+  const hint =
+    "Если покупатель попробует ещё раз или заплатит наличными, отменять не нужно: нажмите «Новый QR» или «Принять наличными».";
   const confirmed = await ui.showConfirm(
     "Отменить продажу?",
     cash > 0
-      ? `QR будет отменён. Верните покупателю ${cash} сом наличными, если он их уже отдал.`
-      : "QR будет отменён, товар останется в корзине.",
+      ? `Верните покупателю ${cash} сом наличными, если он их уже отдал. ${hint}`
+      : `Товары останутся в корзине. ${hint}`,
+    { yes: "Да, отменить продажу", no: "Не отменять" },
   );
-  if (!confirmed) return;
+  // Пока кассир думал, оплата могла пройти
+  if (!confirmed || !qrSale.value) return;
 
   qrBusy.value = true;
+  qrActionSeq += 1;
   try {
     const { cancelSale } = usePos();
     await cancelSale(qrSale.value.id);
@@ -1557,10 +1773,9 @@ const finalizeSale = async () => {
 
     // Продажа оформлена
 
-    const tpl = localStorage.getItem("print_template") || "thermal";
     // Печатаем, передавая ВЕСЬ объект заказа для локальной генерации чека
     if (res) {
-      await printReceipt(res, tpl);
+      await printAfterSale(res);
     } else {
       console.warn("No order data returned for printing");
     }
@@ -1628,7 +1843,7 @@ const HELD_SAVE_ERROR =
   "Не удалось сохранить отложенные чеки в памяти кассы. Текущий чек не изменён.";
 
 // Пока продажа отправляется или ждёт оплату по QR, чек менять нельзя
-const canSwitchReceipt = () => !isSubmitting.value && !qrSale.value;
+const canSwitchReceipt = () => !isSubmitting.value && !qrSale.value && !printAsk.value;
 
 const snapshotReceipt = () => ({
   cart: cart.value,
@@ -2063,7 +2278,8 @@ watch(isDebt, (debt) => {
                   </div>
                 </div>
 
-                <div class="search-section position-relative mb-3">
+                <div class="d-flex gap-2 mb-3">
+                <div class="search-section position-relative flex-grow-1">
                   <div
                     class="input-group shadow-sm rounded-4 overflow-hidden border border-light"
                   >
@@ -2124,6 +2340,16 @@ watch(isDebt, (debt) => {
                         >
                           {{ p.name }}
                         </div>
+                        <div
+                          class="x-small font-monospace text-truncate"
+                          :class="
+                            searchResultIndex === sIdx
+                              ? 'text-white-50'
+                              : 'text-muted'
+                          "
+                        >
+                          Арт. {{ p.id }}<template v-if="p.sku"> · {{ p.sku }}</template>
+                        </div>
                       </div>
                       <div
                         class="fw-bold"
@@ -2144,6 +2370,28 @@ watch(isDebt, (debt) => {
                       Ничего не найдено
                     </div>
                   </div>
+                </div>
+
+                <!-- Отдельное поле: поиск по короткому артикулу (ID товара) -->
+                <div class="article-section" style="width: 190px; flex: none">
+                  <div
+                    class="input-group shadow-sm rounded-4 overflow-hidden border border-light h-100"
+                  >
+                    <span class="input-group-text border-0 bg-white"
+                      ><i class="bi bi-hash text-muted"></i
+                    ></span>
+                    <input
+                      v-model="articleQuery"
+                      @keydown.enter.prevent="addByArticle"
+                      type="text"
+                      inputmode="numeric"
+                      maxlength="20"
+                      class="form-control border-0 py-2 fs-6 shadow-none article-input"
+                      placeholder="Артикул (F2)"
+                      title="Короткий артикул товара (например, 2370) — Enter добавляет в чек"
+                    />
+                  </div>
+                </div>
                 </div>
 
                 <div
@@ -2350,8 +2598,14 @@ watch(isDebt, (debt) => {
                       class="selected-user-card p-3 rounded-4 d-flex justify-content-between align-items-center mb-0 animate-scale-in"
                     >
                       <div class="d-flex align-items-center gap-3 min-w-0">
-                        <div class="avatar-circle-sm bg-primary text-white">
-                          <i class="bi bi-person-fill"></i>
+                        <div class="avatar-circle-sm bg-primary text-white overflow-hidden">
+                          <img
+                            v-if="selectedUser.avatar_url"
+                            :src="posPhotoUrl(selectedUser.avatar_url)"
+                            alt=""
+                            class="w-100 h-100 object-fit-cover"
+                          />
+                          <i v-else class="bi bi-person-fill"></i>
                         </div>
                         <div class="min-w-0">
                           <div class="fw-bold text-truncate small text-dark">
@@ -2378,7 +2632,7 @@ watch(isDebt, (debt) => {
                           class="search-icon ps-3 text-primary d-flex align-items-center gap-1"
                           ><i class="bi bi-person-search"></i
                           ><span class="x-small fw-bold opacity-50"
-                            >F2</span
+                            >Shift+F2</span
                           ></span
                         >
                         <input
@@ -2393,7 +2647,7 @@ watch(isDebt, (debt) => {
                           "
                           type="text"
                           class="form-control customer-search-input border-0 py-3 shadow-none bg-transparent"
-                          placeholder="Поиск клиента (F2)..."
+                          placeholder="Поиск клиента (Shift+F2)..."
                         />
                       </div>
 
@@ -2980,6 +3234,24 @@ watch(isDebt, (debt) => {
       </div>
     </div>
 
+    <div v-if="printAsk" class="modal-backdrop fade show" style="z-index: 2050"></div>
+    <div v-if="printAsk" class="modal fade show d-block" style="z-index: 2060" tabindex="-1">
+      <div class="modal-dialog modal-dialog-centered modal-sm">
+        <div class="modal-content border-0 rounded-4 shadow-lg text-center p-4">
+          <i class="bi bi-printer fs-1 text-primary mb-2"></i>
+          <h5 class="fw-bold mb-4">Распечатать чек?</h5>
+          <div class="d-flex gap-2">
+            <button type="button" class="btn btn-light btn-lg flex-fill" @click="answerPrint(false)">
+              Нет <small class="d-block text-muted">Esc</small>
+            </button>
+            <button type="button" class="btn btn-primary btn-lg flex-fill" @click="answerPrint(true)">
+              Да <small class="d-block opacity-75">Enter</small>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <PosDebtSaleModal
       :show="showDebtModal"
       :total="payableAmount"
@@ -3004,10 +3276,62 @@ watch(isDebt, (debt) => {
         <div class="modal-content border-0 rounded-4 shadow-lg">
           <div class="modal-header border-0 p-4 pb-2">
             <h5 id="qrSaleTitle" class="modal-title fw-bold">
-              <i class="bi bi-qr-code me-2"></i>Оплата по QR — чек #{{ qrSale.order_number }}
+              <i :class="['bi me-2', qrCashMode ? 'bi-cash-stack' : 'bi-qr-code']"></i>{{ qrCashMode ? "Наличные" : "Оплата по QR" }} — чек #{{ qrSale.order_number }}
             </h5>
           </div>
-          <div class="modal-body p-4 pt-0 text-center">
+          <!-- Покупатель платит наличными — тем же чеком -->
+          <form v-if="qrCashMode" @submit.prevent="confirmQrCash">
+            <div class="modal-body p-4 pt-0">
+              <div class="d-flex justify-content-between align-items-baseline mb-3">
+                <span class="fs-5">Взять наличными</span>
+                <span class="h2 fw-black text-primary mb-0">{{ qrCashDue.toLocaleString() }} сом</span>
+              </div>
+              <label for="qrCashInput" class="form-label small text-muted mb-1">Получено наличными</label>
+              <input
+                id="qrCashInput"
+                ref="qrCashInput"
+                v-model="qrCashText"
+                type="text"
+                inputmode="decimal"
+                autocomplete="off"
+                class="form-control form-control-lg text-end fw-bold"
+                placeholder="без сдачи"
+                :disabled="qrBusy"
+                aria-describedby="qrCashHint"
+              />
+              <div id="qrCashHint" class="d-flex justify-content-between align-items-baseline mt-3" aria-live="polite">
+                <span v-if="qrCash.error" class="text-danger fw-semibold">{{ qrCash.error }}</span>
+                <template v-else-if="qrCash.short">
+                  <span class="text-danger">Не хватает</span>
+                  <span class="h4 fw-bold text-danger mb-0">{{ qrCash.short.toLocaleString() }} сом</span>
+                </template>
+                <template v-else>
+                  <span>Сдача</span>
+                  <span class="h4 fw-bold mb-0">{{ qrCash.change.toLocaleString() }} сом</span>
+                </template>
+              </div>
+              <div v-if="Number(qrSale.cash_received) > 0" class="fw-semibold mt-3">
+                Сюда входит и наличная часть чека, {{ Number(qrSale.cash_received).toLocaleString() }} сом.
+                Введите всё, что дал покупатель, вместе с ней.
+              </div>
+              <div class="small text-muted mt-3">QR закроется сам, дважды оплатить чек нельзя.</div>
+            </div>
+            <div class="modal-footer border-0 p-4 pt-0 d-flex gap-2">
+              <button type="button" class="btn btn-light btn-lg rounded-pill flex-fill" :disabled="qrBusy" @click="closeQrCash">
+                Назад к QR
+              </button>
+              <button
+                type="submit"
+                class="btn btn-primary btn-lg rounded-pill flex-fill"
+                :disabled="qrBusy || qrCash.received === undefined"
+              >
+                <span v-if="qrBusy" class="spinner-border spinner-border-sm me-1"></span>
+                Провести чек
+              </button>
+            </div>
+          </form>
+
+          <div v-else class="modal-body p-4 pt-0 text-center">
             <div class="h2 fw-black text-primary mb-1">
               {{ Number(qrSale.qr_payment?.amount || 0).toLocaleString() }} сом
             </div>
@@ -3015,7 +3339,7 @@ watch(isDebt, (debt) => {
               + наличными {{ Number(qrSale.cash_received).toLocaleString() }} сом
             </div>
 
-            <div v-if="!qrExpired" class="my-3">
+            <div v-if="!qrInactiveText" class="my-3">
               <img
                 v-if="qrImage"
                 :src="qrImage"
@@ -3030,33 +3354,49 @@ watch(isDebt, (debt) => {
                 <span class="fw-bold">{{ qrTimeLeftLabel }}</span>
               </div>
             </div>
-            <div v-else class="alert alert-warning my-3 mb-0">
-              Время QR истекло. Создайте новый QR или отмените продажу.
+            <div v-else class="alert alert-danger my-3 py-4" role="alert">
+              <div class="h4 fw-bold mb-2">{{ qrInactiveText }}</div>
+              Нажмите «Новый QR» или «Принять наличными». Чек останется тем же.
             </div>
 
-            <div class="d-flex align-items-center justify-content-center gap-2 small text-muted mt-3">
+            <div
+              v-if="!qrInactiveText"
+              class="d-flex align-items-center justify-content-center gap-2 small text-muted mt-3"
+              aria-live="polite"
+            >
               <span class="spinner-grow spinner-grow-sm text-primary"></span>
-              Ждём подтверждения банка…
+              {{ qrRenewed ? "Новый QR готов, ждём подтверждения банка…" : "Ждём подтверждения банка…" }}
+              <button type="button" class="btn btn-link btn-sm p-0" :disabled="qrBusy" @click="checkQrPayment">
+                Проверить
+              </button>
             </div>
           </div>
-          <div class="modal-footer border-0 p-4 pt-0 d-flex flex-wrap gap-2 justify-content-between">
-            <button class="btn btn-outline-danger rounded-pill px-4" :disabled="qrBusy" @click="cancelQrSale">
+          <div v-if="!qrCashMode" class="modal-footer border-0 p-4 pt-0 d-flex flex-wrap gap-2">
+            <button
+              type="button"
+              class="btn btn-primary btn-lg rounded-pill flex-fill text-nowrap"
+              :disabled="qrBusy"
+              @click="renewQr"
+            >
+              <span v-if="qrBusy" class="spinner-border spinner-border-sm me-1"></span>
+              Новый QR
+            </button>
+            <button
+              type="button"
+              class="btn btn-outline-primary btn-lg rounded-pill flex-fill text-nowrap"
+              :disabled="qrBusy"
+              @click="openQrCash"
+            >
+              Принять наличными
+            </button>
+            <button
+              type="button"
+              class="btn btn-outline-danger rounded-pill w-100"
+              :disabled="qrBusy"
+              @click="cancelQrSale"
+            >
               Отменить продажу
             </button>
-            <div class="d-flex gap-2">
-              <button
-                v-if="qrExpired"
-                class="btn btn-primary rounded-pill px-4"
-                :disabled="qrBusy"
-                @click="renewQr"
-              >
-                Новый QR
-              </button>
-              <button class="btn btn-light rounded-pill px-4" :disabled="qrBusy" @click="checkQrPayment">
-                <span v-if="qrBusy" class="spinner-border spinner-border-sm me-1"></span>
-                Проверить оплату
-              </button>
-            </div>
           </div>
         </div>
       </div>
@@ -3408,11 +3748,15 @@ input[type="number"] {
 
 .numpad-popover-integrated {
   position: absolute;
-  top: -250px;
+  /* Открывается вверх от поля целиком: при top: -250px клавиатура выше
+     250px свисала вниз, и на экране 1366×800 нижние кнопки упирались в край */
+  bottom: calc(100% + 8px);
   left: 0;
   width: 100%;
+  max-height: calc(100dvh - 24px);
+  overflow-y: auto;
   z-index: 1100;
-  transform-origin: center center;
+  transform-origin: center bottom;
 }
 
 .pop-enter-active,

@@ -34,65 +34,65 @@ const fetchStaff = async () => {
   }
 };
 
-const { getProducts } = useProducts();
+
+const reportError = ref("");
+let requestNo = 0;
 
 const loadReports = async () => {
+  const { date_from, date_to } = filters.value;
+  if (date_from && date_to && date_from > date_to) {
+    reportError.value = "Дата «до» раньше даты «от» — исправьте период.";
+    reports.value = null;
+    loading.value = false;
+    isInitialLoading.value = false;
+    return;
+  }
+  const current = ++requestNo;
   loading.value = true;
+  reportError.value = "";
   try {
-    const [reportData, productsData]: [any, any] = await Promise.all([
-      getAccountingReports(filters.value),
-      // fields=list: для оценки склада нужны только цена и остаток;
-      // per_page=-1 — весь каталог (при 1000 терялись товары сверх лимита)
-      getProducts({ per_page: -1, fields: "list" }),
-    ]);
+    // Стоимость склада считает сервер вместе с отчётом (StockValue)
+    const reportData: any = await getAccountingReports(filters.value);
+    // Пока ждали ответ, фильтр уже сменили — этот ответ устарел
+    if (current !== requestNo) return;
 
     const data = reportData?.data || reportData;
     const summary = data?.summary || data;
-
-    let localMarketValue = 0;
-    let localCostValue = 0;
-
-    if (productsData?.data) {
-      localMarketValue = productsData.data.reduce((sum: number, p: any) => {
-        const price = parseFloat(p.sale_price || p.price || 0);
-        const qty = parseFloat(p.stock_quantity || 0);
-        return sum + price * qty;
-      }, 0);
-
-      localCostValue = localMarketValue * 0.7;
-    }
 
     reports.value = {
       ...summary,
       recent_transactions:
         data?.recent_transactions || reportData?.recent_transactions || [],
       chart_data: data?.chart_data || reportData?.chart_data || [],
-      inventory_market_value:
-        summary?.inventory_market_value ||
-        summary?.inventory_estimated_value ||
-        localMarketValue,
-      inventory_cost_estimate:
-        summary?.inventory_cost_estimate || localCostValue,
+      // Без закупочных цен себестоимость склада — 0, а не прикидка «70% от цены»
+      inventory_market_value: summary?.inventory_market_value ?? 0,
+      inventory_cost_estimate: summary?.inventory_cost_estimate ?? 0,
       revenue:
-        summary?.revenue ||
-        summary?.total_revenue ||
-        summary?.total_sales ||
+        summary?.revenue ??
+        summary?.total_revenue ??
+        summary?.total_sales ??
         summary?.total_income,
       total_costs:
-        summary?.total_costs ||
-        summary?.total_expenses ||
-        summary?.expenses ||
-        summary?.total_expense,
+        summary?.total_costs ??
+        summary?.total_expenses ??
+        summary?.expenses ??
+        summary?.total_expense ??
+        0,
       net_profit_estimate:
-        summary?.net_profit_estimate || summary?.profit || summary?.net_profit,
-      total_debts: summary?.total_debts || summary?.total_debt,
+        summary?.net_profit_estimate ?? summary?.profit ?? summary?.net_profit,
+      total_debts: summary?.total_debts ?? summary?.total_debt ?? 0,
       avg_income_30: summary?.avg_income_30 || 0,
     };
   } catch (error) {
-    console.error("Error loading reports:", error);
+    if (current !== requestNo) return;
+    // Цифры прошлого периода не оставляем — их приняли бы за новые
+    reports.value = null;
+    reportError.value = apiErrorMessage(error, "Не удалось загрузить отчёт");
   } finally {
-    loading.value = false;
-    isInitialLoading.value = false;
+    if (current === requestNo) {
+      loading.value = false;
+      isInitialLoading.value = false;
+    }
   }
 };
 
@@ -213,6 +213,26 @@ watch(filters, loadReports, { deep: true });
       </div>
     </div>
 
+    <div
+      v-if="reportError"
+      class="alert alert-danger d-flex justify-content-between align-items-center rounded-4"
+    >
+      <span><i class="bi bi-exclamation-triangle me-2"></i>{{ reportError }}</span>
+      <button type="button" class="btn btn-sm btn-outline-danger rounded-pill px-3" @click="loadReports">
+        Повторить
+      </button>
+    </div>
+
+    <div
+      v-if="reports?.orders_without_cost_count > 0"
+      class="alert alert-warning rounded-4 small"
+    >
+      <i class="bi bi-exclamation-triangle me-2"></i>
+      Прибыль завышена: в {{ reports.orders_without_cost_count }} из {{ reports.orders_count }} чеков есть
+      товары без закупочной цены (себестоимость считается нулевой).
+      <NuxtLink v-if="authStore.isAdmin" to="/admin/analytics" class="alert-link">Подробнее по чекам</NuxtLink>
+    </div>
+
     <div v-if="isInitialLoading" class="row g-2 g-md-4 mb-4 mb-md-5">
       <div v-for="i in 4" :key="i" class="col-6 col-xl-3">
         <div class="card border-0 shadow-sm rounded-4 p-4 animate-pulse">
@@ -280,7 +300,7 @@ watch(filters, loadReports, { deep: true });
             <div class="info">
               <span
                 class="label"
-                title="Прибыль = Выручка - (Затраты - Себестоимость склада)"
+                title="Выручка − возвраты − себестоимость проданного − расходы + прочие доходы"
                 >ЧИСТАЯ ПРИБЫЛЬ
                 <i class="bi bi-info-circle small opacity-50 ms-1"></i>
               </span>

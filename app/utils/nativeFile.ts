@@ -27,3 +27,25 @@ export const saveFileNatively = async (blob: Blob, fileName: string) =>
     // тип из заголовка ответа без параметров: "text/csv; charset=utf-8" → "text/csv"
     mimeType: (blob.type.split(";")[0] || "").trim() || "application/octet-stream",
   });
+
+/**
+ * Отдать готовый файл пользователю: в приложении — через плагин, в браузере —
+ * обычным скачиванием. Любой экспорт сохранять только этой функцией: saveAs,
+ * pdfMake.download() и <a download> в приложении молча ничего не делают.
+ */
+export const downloadBlob = async (blob: Blob, fileName: string) => {
+  if (isNativeFileSaveSupported()) {
+    const { saved } = await saveFileNatively(blob, fileName);
+    if (saved) useUiStore().addToast("Файл сохранён в «Загрузки»", "success");
+    return;
+  }
+  const url = window.URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.setAttribute("download", fileName);
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  // Не сразу: мобильный браузер начинает читать blob уже после клика
+  setTimeout(() => window.URL.revokeObjectURL(url), 40_000);
+};

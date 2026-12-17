@@ -235,6 +235,9 @@ export default defineNuxtConfig({
       // если есть android/app/google-services.json: без конфигурации Firebase
       // вызов регистрации push на Android роняет приложение.
       pushEnabled: false,
+      // Версия мобильного приложения (scripts/build-mobile.mjs --app-version) —
+      // показывается в подвале. На сайте пусто
+      appVersion: "",
     },
   },
 
@@ -357,7 +360,6 @@ export default defineNuxtConfig({
             "/cart/**",
             "/checkout/**",
             "/wishlist/**",
-            "/order-tracking",
             "/catalog/*", // catalog/[slug].vue — служебная заглушка, не реальный маршрут категорий
           ],
           urls: async () => {
@@ -482,7 +484,6 @@ export default defineNuxtConfig({
             "/cart",
             "/checkout",
             "/wishlist",
-            "/order-tracking",
           ],
         },
       }

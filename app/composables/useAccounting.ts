@@ -99,6 +99,20 @@ export const useAccounting = () => {
     });
   };
 
+  // Начальные остатки: количество, цена продажи и закупки одним действием
+  const getOpeningBalance = async (params = {}) => {
+    return await api.apiFetch("/inventory/opening-balance", { params });
+  };
+
+  const saveOpeningBalance = async (
+    items: { product_id: number; unit_cost: number; quantity?: number; price?: number }[]
+  ) => {
+    return await api.apiFetch("/inventory/opening-balance", {
+      method: "POST",
+      body: { items },
+    });
+  };
+
   const getStockDocuments = async (params = {}) => {
     return await api.apiFetch("/stock-documents", { params });
   };
@@ -139,6 +153,142 @@ export const useAccounting = () => {
     return await api.apiFetch(`/accounting/debts/qr/${paymentId}/cancel`, {
       method: "POST",
     });
+  };
+
+  // Страница «Взыскание»: просрочка, журнал контактов, SMS-напоминания
+  const getCollectorDebts = async (params: any = {}) => {
+    return await api.apiFetch("/collector/debts", { params });
+  };
+
+  const getDebtContacts = async (id: number | string) => {
+    return await api.apiFetch(`/collector/debts/${id}/contacts`);
+  };
+
+  const addDebtContact = async (id: number | string, data: any) => {
+    return await api.apiFetch(`/collector/debts/${id}/contacts`, {
+      method: "POST",
+      body: data,
+    });
+  };
+
+  const deleteDebtContact = async (id: number | string) => {
+    return await api.apiFetch(`/collector/contacts/${id}`, { method: "DELETE" });
+  };
+
+  const sendDebtSms = async (id: number | string, text?: string) => {
+    return await api.apiFetch(`/collector/debts/${id}/sms`, {
+      method: "POST",
+      body: text ? { text } : {},
+    });
+  };
+
+  // idsKind: "debt" — id долгов (закрытые статусы), "client" — id клиентов (все их долги)
+  const sendDebtSmsBulk = async (
+    ids: number[],
+    text?: string,
+    idsKind: "debt" | "client" = "debt"
+  ) => {
+    return await api.apiFetch("/collector/sms-bulk", {
+      method: "POST",
+      body: {
+        ...(idsKind === "client" ? { user_ids: ids } : { debt_ids: ids }),
+        ...(text ? { text } : {}),
+      },
+    });
+  };
+
+  // ── Клиенты: одна строка на должника ──
+  const getCollectorClients = async (params: any = {}) => {
+    return await api.apiFetch("/collector/clients", { params });
+  };
+
+  // Наличные одной суммой: идёт на старые долги клиента первыми.
+  // idempotencyKey — один на попытку: повтор после обрыва связи не спишет дважды
+  const payClientDebts = async (
+    clientId: number | string,
+    amount: number,
+    idempotencyKey?: string
+  ) => {
+    return await api.apiFetch(`/collector/clients/${clientId}/pay`, {
+      method: "POST",
+      body: { amount },
+      headers: idempotencyKey ? { "Idempotency-Key": idempotencyKey } : undefined,
+    });
+  };
+
+  // QR на общую сумму клиента; статус/отмена — getDebtQrStatus / cancelDebtQr
+  const createClientQr = async (clientId: number | string, amount: number) => {
+    return await api.apiFetch(`/collector/clients/${clientId}/qr`, {
+      method: "POST",
+      body: { amount },
+    });
+  };
+
+  const getClientContacts = async (clientId: number | string) => {
+    return await api.apiFetch(`/collector/clients/${clientId}/contacts`);
+  };
+
+  const addClientContact = async (clientId: number | string, data: any) => {
+    return await api.apiFetch(`/collector/clients/${clientId}/contacts`, {
+      method: "POST",
+      body: data,
+    });
+  };
+
+  const sendClientSms = async (clientId: number | string, text?: string) => {
+    return await api.apiFetch(`/collector/clients/${clientId}/sms`, {
+      method: "POST",
+      body: text ? { text } : {},
+    });
+  };
+
+  // Напоминание уведомлением в приложении клиента: бесплатно, текст можно менять
+  const sendDebtPush = async (id: number | string, text?: string) => {
+    return await api.apiFetch(`/collector/debts/${id}/push`, {
+      method: "POST",
+      body: text ? { text } : {},
+    });
+  };
+
+  // Есть ли у клиента приложение, куда можно отправить уведомление
+  const getPushStatus = async (clientId: number | string) => {
+    return await api.apiFetch(`/collector/clients/${clientId}/push-status`);
+  };
+
+  const sendClientPush = async (clientId: number | string, text?: string) => {
+    return await api.apiFetch(`/collector/clients/${clientId}/push`, {
+      method: "POST",
+      body: text ? { text } : {},
+    });
+  };
+
+  // Перенос срока оплаты: на все открытые долги клиента или на один (debtId)
+  const postponeClientDue = async (
+    clientId: number | string,
+    data: { due_date: string; debt_id?: number | null; note?: string | null }
+  ) => {
+    return await api.apiFetch(`/collector/clients/${clientId}/due-date`, {
+      method: "POST",
+      body: data,
+    });
+  };
+
+  const downloadCollectorCsv = async (params: any = {}) => {
+    const query = new URLSearchParams();
+    Object.entries(params).forEach(([key, value]) => {
+      if (value !== undefined && value !== null && value !== "") {
+        query.append(key, value as string);
+      }
+    });
+    return await api.downloadFile(
+      `/collector/export?${query.toString()}`,
+      `Collector_${new Date().toISOString().split("T")[0]}.csv`
+    );
+  };
+
+  // Квитанция об оплате долга: все цифры на момент оплаты считает сервер
+  const getDebtReceipt = async (paymentId: number | string) => {
+    return await api.apiFetch(`/accounting/debts/payments/${paymentId}/receipt`, { noCache: true });
   };
 
   const deleteDebtPayment = async (id: number | string) => {
@@ -325,10 +475,30 @@ export const useAccounting = () => {
     saveInventoryCountItem,
     applyInventoryCount,
     getStockDocuments,
+    getOpeningBalance,
+    saveOpeningBalance,
     getDebts,
+    getCollectorDebts,
+    getDebtContacts,
+    addDebtContact,
+    deleteDebtContact,
+    sendDebtSms,
+    sendDebtSmsBulk,
+    getCollectorClients,
+    payClientDebts,
+    createClientQr,
+    getClientContacts,
+    addClientContact,
+    sendClientSms,
+    sendDebtPush,
+    sendClientPush,
+    getPushStatus,
+    postponeClientDue,
+    downloadCollectorCsv,
     payDebt,
     createDebtQr,
     getDebtQrStatus,
+    getDebtReceipt,
     cancelDebtQr,
     deleteDebt,
     deleteDebtPayment,

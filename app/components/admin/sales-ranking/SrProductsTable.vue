@@ -76,7 +76,7 @@ const emptyTable = computed(() => hasData.value && data.value.data.length === 0)
     <SrBlock :pending="pending" :error="error" :has-data="hasData" skeleton="table" :rows="8" @retry="reload">
       <div v-if="emptyTable" class="sr-state"><strong>Товаров не найдено</strong>Измените фильтры или период.</div>
       <div v-else-if="data" class="sr-table-wrap">
-        <table class="sr-table">
+        <table class="sr-table sr-table--cards">
           <thead>
             <tr>
               <th v-for="(c, i) in columns" :key="c.key" :class="[{ num: c.num, sticky: i === 0 }]" :aria-sort="ariaSort(c)">
@@ -93,17 +93,17 @@ const emptyTable = computed(() => hasData.value && data.value.data.length === 0)
               <td class="sticky">
                 <span class="sr-name"><span class="rank" style="color: var(--sr-muted); margin-right: 8px">{{ r.rank }}</span>{{ r.name }}</span>
               </td>
-              <td class="cat"><span class="sr-hint">{{ r.category || "—" }}</span></td>
-              <td class="num">{{ fmtQty(r.units) }}<small class="sr-hint">{{ unitSuffix(r.unit) }}</small></td>
-              <td class="num">{{ fmtMoney(r.revenue, currency) }}</td>
-              <td v-if="data.has_cost" class="num">{{ r.profit === null ? "—" : fmtMoney(r.profit, currency) }}</td>
-              <td class="num">{{ fmtPct(r.share_revenue) }}</td>
-              <td class="num">{{ fmtVelocity(r.velocity) }}</td>
-              <td v-if="compare" class="num"><SrDelta :pct="r.change_pct" label="Изменение" /></td>
-              <td class="num">{{ r.stock === null ? "—" : fmtQty(r.stock) }}</td>
-              <td class="num">{{ r.days_of_stock === null ? "—" : `${fmtInt(r.days_of_stock)} дн.` }}</td>
-              <td class="num">{{ fmtPct(r.ss_share, 0) }}</td>
-              <td><SrSparkline :values="r.spark" /></td>
+              <td class="cat" data-label="Категория"><span class="sr-hint">{{ r.category || "—" }}</span></td>
+              <td class="num" data-label="Продано">{{ fmtQty(r.units) }}<small class="sr-hint">{{ unitSuffix(r.unit) }}</small></td>
+              <td class="num" data-label="Выручка">{{ fmtMoney(r.revenue, currency) }}</td>
+              <td v-if="data.has_cost" class="num" data-label="Прибыль">{{ r.profit === null ? "—" : fmtMoney(r.profit, currency) }}</td>
+              <td class="num" data-label="Доля выручки">{{ fmtPct(r.share_revenue) }}</td>
+              <td class="num" data-label="В день">{{ fmtVelocity(r.velocity) }}</td>
+              <td v-if="compare" class="num" data-label="Изменение"><SrDelta :pct="r.change_pct" label="Изменение" /></td>
+              <td class="num" data-label="Остаток">{{ r.stock === null ? "—" : fmtQty(r.stock) }}</td>
+              <td class="num" data-label="Хватит на">{{ r.days_of_stock === null ? "—" : `${fmtInt(r.days_of_stock)} дн.` }}</td>
+              <td class="num" data-label="Самообслуж.">{{ fmtPct(r.ss_share, 0) }}</td>
+              <td class="wide" data-label="Динамика"><SrSparkline :values="r.spark" /></td>
             </tr>
           </tbody>
         </table>

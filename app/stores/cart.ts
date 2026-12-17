@@ -1,5 +1,15 @@
 import { defineStore } from "pinia";
 
+// Код применённого купона переживает обновление страницы: раньше он жил
+// только в памяти вкладки, и после F5 скидка молча пропадала
+const COUPON_KEY = "applied_coupon";
+
+const saveCouponCode = (code: string | null) => {
+  if (typeof window === "undefined") return;
+  if (code) localStorage.setItem(COUPON_KEY, code);
+  else localStorage.removeItem(COUPON_KEY);
+};
+
 export const useCartStore = defineStore("cart", {
   state: () => ({
     cart: null as any,
@@ -43,6 +53,38 @@ export const useCartStore = defineStore("cart", {
     setDiscount(discount: number, code: string | null = null) {
       this.discount = discount;
       this.appliedCoupon = code;
+      saveCouponCode(code);
+    },
+
+    /**
+     * Пересчитать скидку по сохранённому купону от текущей суммы корзины
+     * (после обновления страницы или смены количества). Сервер всё равно
+     * считает скидку сам при оформлении — здесь только показ.
+     */
+    async refreshCoupon(apiFetch: (url: string, opts?: any) => Promise<any>) {
+      const code =
+        this.appliedCoupon ||
+        (typeof window !== "undefined" ? localStorage.getItem(COUPON_KEY) : null);
+      if (!code || this.itemsCount === 0) return;
+
+      try {
+        const res = await apiFetch("/coupons/validate", {
+          method: "POST",
+          body: { code, amount: this.total },
+        });
+        if (res?.valid) {
+          const total = parseFloat(this.total);
+          const value = parseFloat(res.value);
+          const discount = res.type === "percent" ? (total * value) / 100 : Math.min(value, total);
+          this.setDiscount(discount, res.code);
+          return;
+        }
+      } catch (e: any) {
+        // Нет связи — купон не трогаем; сервер ответил «недействителен» — снимаем
+        const status = e?.status ?? e?.statusCode ?? 0;
+        if (!(status >= 400 && status < 500)) return;
+      }
+      this.setDiscount(0, null);
     },
 
     clearCart() {
@@ -51,6 +93,7 @@ export const useCartStore = defineStore("cart", {
       this.itemsCount = 0;
       this.discount = 0;
       this.appliedCoupon = null;
+      saveCouponCode(null);
     },
   },
 });

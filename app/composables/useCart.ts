@@ -10,6 +10,7 @@ export const useCart = () => {
       cartStore.setCart(response.cart);
       cartStore.setTotal(response.total);
       cartStore.setItemsCount(response.items_count);
+      await cartStore.refreshCoupon(api.apiFetch);
       return response;
     } catch (error) {
       if (error.status === 401) {
@@ -52,6 +53,7 @@ export const useCart = () => {
         cartStore.setCart(response.cart);
         cartStore.setTotal(response.total);
         cartStore.setItemsCount(response.items_count);
+        await cartStore.refreshCoupon(api.apiFetch);
       }
 
       return response;
@@ -70,6 +72,7 @@ export const useCart = () => {
         cartStore.setCart(response.cart);
         cartStore.setTotal(response.total);
         cartStore.setItemsCount(response.items_count);
+        await cartStore.refreshCoupon(api.apiFetch);
       }
 
       return response;

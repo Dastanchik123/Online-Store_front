@@ -6,6 +6,8 @@ definePageMeta({
 });
 
 const uiStore = useUiStore();
+const authStore = useAuthStore();
+const canClose = computed(() => authStore.hasPermission("shifts.close"));
 const { apiFetch, getAuthToken, baseURL } = useApi();
 const { printHtml } = usePrinter();
 
@@ -140,6 +142,36 @@ const printReport = async () => {
   }
 };
 
+// ---------- Закрытие смены администратором ----------
+const closing = ref<{ shift: any; counted: string; reason: string } | null>(null);
+const closeBusy = ref(false);
+
+const askClose = (shift: any) => {
+  closing.value = { shift, counted: "", reason: "" };
+};
+
+const submitClose = async () => {
+  if (!closing.value || closeBusy.value) return;
+  const { shift, counted, reason } = closing.value;
+  if (reason.trim().length < 3) {
+    uiStore.error("Укажите причину закрытия");
+    return;
+  }
+  closeBusy.value = true;
+  try {
+    const body: Record<string, any> = { reason: reason.trim() };
+    if (counted !== "") body.counted_cash = Number(counted);
+    await apiFetch(`/pos/shifts/${shift.id}/close`, { method: "POST", body });
+    uiStore.success(`Смена №${shift.number} закрыта`);
+    closing.value = null;
+    await loadShifts();
+  } catch (error: any) {
+    uiStore.error(error?.data?.message || "Не удалось закрыть смену");
+  } finally {
+    closeBusy.value = false;
+  }
+};
+
 // ---------- Форматирование ----------
 const money = (value: any) =>
   `${(Number(value) || 0).toLocaleString("ru-RU", { minimumFractionDigits: 0, maximumFractionDigits: 2 })} сом`;
@@ -183,7 +215,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
 </script>
 
 <template>
-  <div class="p-4 animate-fade-in">
+  <div class="p-4 adm-shifts animate-fade-in">
     <div class="mb-4">
       <h2 class="fw-bold mb-1">Кассовые смены</h2>
       <p class="text-muted mb-0">
@@ -191,7 +223,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
       </p>
     </div>
 
-    <ul class="nav nav-pills mb-3 gap-2">
+    <ul class="nav nav-pills mb-3 gap-2 flex-nowrap">
       <li class="nav-item">
         <button class="nav-link" :class="{ active: tab === 'shifts' }" @click="tab = 'shifts'">
           <i class="bi bi-clock-history me-1"></i> Смены
@@ -244,31 +276,113 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
         </div>
       </div>
 
-      <div class="row g-3 mb-4">
-        <div class="col-md-4">
-          <div class="card border-0 shadow-sm rounded-4 p-3 h-100">
-            <small class="text-muted">Смен за период</small>
-            <div class="fs-4 fw-bold">{{ shiftData.totals.count }}</div>
+      <div class="row g-2 g-md-3 mb-3 mb-md-4">
+        <div class="col-4">
+          <div class="card border-0 shadow-sm rounded-4 p-2 p-md-3 h-100 stat-card">
+            <small class="text-muted">Смен</small>
+            <div class="stat-val fw-bold">{{ shiftData.totals.count }}</div>
           </div>
         </div>
-        <div class="col-md-4">
-          <div class="card border-0 shadow-sm rounded-4 p-3 h-100">
+        <div class="col-4">
+          <div class="card border-0 shadow-sm rounded-4 p-2 p-md-3 h-100 stat-card">
             <small class="text-muted">Недостачи</small>
-            <div class="fs-4 fw-bold" :class="{ 'text-danger': shiftData.totals.shortage < 0 }">
+            <div class="stat-val fw-bold" :class="{ 'text-danger': shiftData.totals.shortage < 0 }">
               {{ money(-shiftData.totals.shortage) }}
             </div>
           </div>
         </div>
-        <div class="col-md-4">
-          <div class="card border-0 shadow-sm rounded-4 p-3 h-100">
+        <div class="col-4">
+          <div class="card border-0 shadow-sm rounded-4 p-2 p-md-3 h-100 stat-card">
             <small class="text-muted">Излишки</small>
-            <div class="fs-4 fw-bold">{{ money(shiftData.totals.surplus) }}</div>
+            <div class="stat-val fw-bold">{{ money(shiftData.totals.surplus) }}</div>
           </div>
         </div>
       </div>
 
-      <div class="card border-0 shadow-sm rounded-4">
-        <div class="table-responsive">
+      <div class="card border-0 shadow-sm rounded-4 overflow-hidden">
+        <!-- Телефон: карточка на смену, без прокрутки вбок -->
+        <div class="d-md-none">
+          <div v-if="shiftsLoading" class="text-center py-4">
+            <span class="spinner-border text-primary" role="status"></span>
+          </div>
+          <div v-else-if="shiftData.shifts.data.length === 0" class="adm-empty">За этот период смен нет</div>
+          <div v-else class="adm-mlist">
+            <div
+              v-for="shift in shiftData.shifts.data"
+              :key="shift.id"
+              class="adm-mcard shift-m"
+              :class="{ 'is-open': shift.is_open }"
+            >
+              <div class="adm-mline">
+                <span class="adm-mtitle">
+                  Смена №{{ shift.number }}
+                  <span class="fw-normal text-muted small">· {{ register(shift) }}</span>
+                </span>
+                <span v-if="shift.is_open" class="badge bg-primary">открыта</span>
+                <span v-else class="badge" :class="differenceBadge(shift.cash_difference)?.cls">
+                  {{ differenceBadge(shift.cash_difference)?.label }}
+                </span>
+              </div>
+              <div class="adm-msub">
+                <i class="bi bi-person me-1"></i>{{ shift.opened_by?.name || "—" }}
+                <template v-if="shift.closed_by && shift.closed_by.id !== shift.opened_by?.id">
+                  · закрыл: {{ shift.closed_by.name }}
+                </template>
+              </div>
+              <div class="adm-msub">
+                <i class="bi bi-clock me-1"></i>{{ formatTime(shift.opened_at) }} →
+                {{ shift.closed_at ? formatTime(shift.closed_at) : "идёт" }} · {{ duration(shift) }}
+              </div>
+
+              <div class="shift-m-body">
+                <div class="adm-kv">
+                  <span>Продажи ({{ shift.sales_count }} чеков)</span>
+                  <span class="fs-6 fw-bold">{{ money(shift.sales_total) }}</span>
+                </div>
+                <div class="adm-kv">
+                  <span>Наличные / QR</span>
+                  <span>{{ money(shift.cash) }} / {{ money(shift.qr) }}</span>
+                </div>
+                <div class="adm-kv">
+                  <span>Внесено / изъято</span>
+                  <span>
+                    <span class="text-success">+{{ money(shift.deposits) }}</span> /
+                    <span class="text-danger">−{{ money(shift.withdrawals) }}</span>
+                  </span>
+                </div>
+                <div v-if="shift.is_open" class="adm-kv">
+                  <span>В ящике по учёту сейчас</span>
+                  <span>{{ money(shift.expected_now) }}</span>
+                </div>
+                <div v-else class="adm-kv">
+                  <span>В ящике: учёт / факт</span>
+                  <span>{{ money(shift.expected_cash) }} / {{ money(shift.counted_cash) }}</span>
+                </div>
+              </div>
+
+              <div class="adm-mbtns">
+                <button
+                  class="btn btn-primary"
+                  :disabled="reportLoading === shift.id"
+                  @click="openReport(shift)"
+                >
+                  <span v-if="reportLoading === shift.id" class="spinner-border spinner-border-sm"></span>
+                  <template v-else>
+                    <i class="bi bi-receipt"></i> {{ shift.is_open ? "X-отчёт" : "Z-отчёт" }}
+                  </template>
+                </button>
+                <button class="btn btn-light border" @click="showOperationsOfShift(shift)">
+                  <i class="bi bi-arrow-left-right"></i> Внесения
+                </button>
+                <button v-if="shift.is_open && canClose" class="btn btn-outline-danger" @click="askClose(shift)">
+                  <i class="bi bi-lock"></i> Закрыть
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="table-responsive d-none d-md-block">
           <table class="table table-hover align-middle mb-0">
             <thead>
               <tr class="small text-muted">
@@ -318,6 +432,9 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
                     <span class="badge" :class="differenceBadge(shift.cash_difference)?.cls">
                       {{ differenceBadge(shift.cash_difference)?.label }}
                     </span>
+                    <div v-if="shift.admin_close" class="text-muted" :title="shift.admin_close.reason">
+                      <i class="bi bi-shield-lock"></i> закрыта админом
+                    </div>
                   </template>
                 </td>
                 <td class="pe-3 text-end text-nowrap">
@@ -331,6 +448,14 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
                   </button>
                   <button class="btn btn-sm btn-light border" title="Внесения и изъятия смены" @click="showOperationsOfShift(shift)">
                     <i class="bi bi-arrow-left-right"></i>
+                  </button>
+                  <button
+                    v-if="shift.is_open && canClose"
+                    class="btn btn-sm btn-outline-danger ms-1"
+                    title="Закрыть смену"
+                    @click="askClose(shift)"
+                  >
+                    <i class="bi bi-lock"></i>
                   </button>
                 </td>
               </tr>
@@ -387,23 +512,50 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
         </div>
       </div>
 
-      <div class="row g-3 mb-4">
-        <div class="col-md-6">
-          <div class="card border-0 shadow-sm rounded-4 p-3 h-100">
+      <div class="row g-2 g-md-3 mb-3 mb-md-4">
+        <div class="col-6">
+          <div class="card border-0 shadow-sm rounded-4 p-2 p-md-3 h-100 stat-card">
             <small class="text-muted">Внесено ({{ opData.totals.deposit.count }})</small>
-            <div class="fs-4 fw-bold text-success">+{{ money(opData.totals.deposit.amount) }}</div>
+            <div class="stat-val fw-bold text-success">+{{ money(opData.totals.deposit.amount) }}</div>
           </div>
         </div>
-        <div class="col-md-6">
-          <div class="card border-0 shadow-sm rounded-4 p-3 h-100">
+        <div class="col-6">
+          <div class="card border-0 shadow-sm rounded-4 p-2 p-md-3 h-100 stat-card">
             <small class="text-muted">Изъято ({{ opData.totals.withdrawal.count }})</small>
-            <div class="fs-4 fw-bold text-danger">−{{ money(opData.totals.withdrawal.amount) }}</div>
+            <div class="stat-val fw-bold text-danger">−{{ money(opData.totals.withdrawal.amount) }}</div>
           </div>
         </div>
       </div>
 
-      <div class="card border-0 shadow-sm rounded-4">
-        <div class="table-responsive">
+      <div class="card border-0 shadow-sm rounded-4 overflow-hidden">
+        <div class="d-md-none">
+          <div v-if="opsLoading" class="text-center py-4">
+            <span class="spinner-border text-primary" role="status"></span>
+          </div>
+          <div v-else-if="opData.operations.data.length === 0" class="adm-empty">Операций нет</div>
+          <div v-else class="adm-mlist">
+            <div v-for="op in opData.operations.data" :key="op.id" class="adm-mcard">
+              <div class="adm-mline">
+                <span class="adm-mtitle">
+                  <span class="badge me-1" :class="op.type === 'deposit' ? 'bg-success-subtle text-success' : 'bg-danger-subtle text-danger'">
+                    {{ op.type === "deposit" ? "Внесение" : "Изъятие" }}
+                  </span>
+                  {{ op.user?.name || "—" }}
+                </span>
+                <span class="adm-mval" :class="op.type === 'deposit' ? 'text-success' : 'text-danger'">
+                  {{ op.type === "deposit" ? "+" : "−" }}{{ money(op.amount) }}
+                </span>
+              </div>
+              <div class="adm-msub">
+                {{ formatTime(op.created_at) }} · смена №{{ op.pos_shift_id }}
+                <template v-if="op.shift?.terminal?.name"> · {{ op.shift.terminal.name }}</template>
+              </div>
+              <div v-if="op.comment" class="small text-muted">{{ op.comment }}</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="table-responsive d-none d-md-block">
           <table class="table table-hover align-middle mb-0">
             <thead>
               <tr class="small text-muted">
@@ -452,6 +604,55 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
       </div>
     </template>
 
+    <!-- ================= Закрытие смены ================= -->
+    <Teleport to="body">
+      <div v-if="closing" class="modal d-block" tabindex="-1" style="background: rgba(0, 0, 0, 0.5)" @click.self="closing = null">
+        <div class="modal-dialog modal-dialog-centered" style="max-width: 440px">
+          <form class="modal-content rounded-4 border-0" @submit.prevent="submitClose">
+            <div class="modal-header">
+              <h5 class="modal-title fw-bold">Закрыть смену №{{ closing.shift.number }}</h5>
+              <button type="button" class="btn-close" aria-label="Закрыть" @click="closing = null"></button>
+            </div>
+            <div class="modal-body">
+              <p class="small text-muted">
+                {{ register(closing.shift) }} · кассир {{ closing.shift.opened_by?.name || "—" }}. По учёту в ящике
+                <b>{{ money(closing.shift.expected_now) }}</b>.
+              </p>
+              <label for="cl-counted" class="form-label small text-muted">Фактическая сумма в ящике (необязательно)</label>
+              <input
+                id="cl-counted"
+                v-model="closing.counted"
+                type="number"
+                min="0"
+                step="0.01"
+                class="form-control mb-3"
+                placeholder="Пусто — закрыть по учёту, без расхождения"
+              />
+              <label for="cl-reason" class="form-label small text-muted">Причина</label>
+              <input
+                id="cl-reason"
+                v-model="closing.reason"
+                type="text"
+                maxlength="255"
+                class="form-control"
+                placeholder="Кассир не закрыл смену / тестовая смена"
+                required
+              />
+              <div class="small text-muted mt-3">
+                В отчёте будет отметка «закрыта администратором». Кассе придётся открыть новую смену.
+              </div>
+            </div>
+            <div class="modal-footer">
+              <button type="button" class="btn btn-light border" @click="closing = null">Отмена</button>
+              <button type="submit" class="btn btn-danger" :disabled="closeBusy">
+                <span v-if="closeBusy" class="spinner-border spinner-border-sm me-1"></span>Закрыть смену
+              </button>
+            </div>
+          </form>
+        </div>
+      </div>
+    </Teleport>
+
     <!-- ================= Окно отчёта ================= -->
     <Teleport to="body">
       <div v-if="report" class="modal d-block" tabindex="-1" style="background: rgba(0, 0, 0, 0.5)" @click.self="report = null">
@@ -482,3 +683,43 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
     </Teleport>
   </div>
 </template>
+
+<style scoped>
+.stat-val {
+  font-size: 1.5rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.shift-m.is-open {
+  box-shadow: inset 4px 0 0 #3b82f6;
+}
+.shift-m-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  margin-top: 0.25rem;
+  padding: 0.5rem 0.65rem;
+  background: #f8fafc;
+  border-radius: 10px;
+}
+@media (max-width: 767.98px) {
+  .adm-shifts {
+    padding: 0.75rem !important;
+  }
+  .adm-shifts h2 {
+    font-size: 1.35rem;
+  }
+  .stat-card small {
+    font-size: 0.7rem;
+  }
+  .stat-val {
+    font-size: 1rem;
+  }
+  .adm-shifts .nav-link {
+    padding: 0.45rem 0.8rem;
+    font-size: 0.9rem;
+    white-space: nowrap;
+  }
+}
+</style>

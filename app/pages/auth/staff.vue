@@ -44,6 +44,9 @@ const handleSubmit = async () => {
     <div class="auth-bubble bubble-1"></div>
     <div class="auth-bubble bubble-2"></div>
 
+    <!-- Сюда обычно приходят со входа покупателя — туда и вернёт -->
+    <AuthBackButton fallback="/auth/login" />
+
     <div class="auth-card-container animate-fade-in">
       <div class="auth-glass-card shadow-2xl">
         <div class="auth-header text-center mb-5">
@@ -168,6 +171,10 @@ const handleSubmit = async () => {
   background: #0f172a;
   position: relative;
   overflow: hidden;
+  /* clip, а не только hidden: при hidden блок всё равно прокручивался вбок,
+     когда фокус попадал в поле (кружки фона шире экрана) — на телефоне
+     карточка «Как вас зовут?» уезжала влево. Старые браузеры возьмут hidden */
+  overflow: clip;
   padding: 2rem;
 }
 
@@ -457,5 +464,9 @@ const handleSubmit = async () => {
     opacity: 1;
     transform: scale(1);
   }
+}
+/* Место под кнопку «Назад» сверху: на низком экране карточка не наезжает на неё */
+.auth-viewport {
+  padding-top: 4.75rem;
 }
 </style>

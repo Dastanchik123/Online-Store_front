@@ -30,7 +30,7 @@ const unitSuffix = (u: string) => (u && u !== "шт" ? ` ${u}` : "");
         <div v-if="!data.top.length" class="sr-state"><strong>На кассе самообслуживания продаж за период нет</strong>Выберите другой период.</div>
         <template v-else>
           <div class="sr-table-wrap">
-            <table class="sr-table" style="min-width: 760px">
+            <table class="sr-table sr-table--cards" style="--sr-table-min: 760px">
               <thead>
                 <tr>
                   <th class="sticky">Товар</th>
@@ -44,11 +44,11 @@ const unitSuffix = (u: string) => (u && u !== "шт" ? ` ${u}` : "");
               <tbody>
                 <tr v-for="r in data.top" :key="r.id" class="is-clickable" tabindex="0" :aria-label="`Открыть товар ${r.name}`" @click="emit('open', r.id)" @keydown.enter="emit('open', r.id)">
                   <td class="sticky"><span class="sr-name"><span style="color: var(--sr-muted); margin-right: 8px">{{ r.rank }}</span>{{ r.name }}</span></td>
-                  <td class="num">{{ fmtQty(r.ss_units) }}<small class="sr-hint">{{ unitSuffix(r.unit) }}</small></td>
-                  <td class="num">{{ fmtMoney(r.ss_revenue, currency) }}</td>
-                  <td class="num">{{ fmtVelocity(r.velocity) }}</td>
-                  <td class="num">{{ fmtPct(r.share_of_self_service) }}</td>
-                  <td class="sr-hint" style="white-space: nowrap">№&nbsp;{{ r.rank }} на самообслуживании, {{ r.overall_rank ? `№ ${r.overall_rank}` : "—" }} в общем рейтинге</td>
+                  <td class="num" data-label="Продано">{{ fmtQty(r.ss_units) }}<small class="sr-hint">{{ unitSuffix(r.unit) }}</small></td>
+                  <td class="num" data-label="Выручка">{{ fmtMoney(r.ss_revenue, currency) }}</td>
+                  <td class="num" data-label="Шт./день">{{ fmtVelocity(r.velocity) }}</td>
+                  <td class="num" data-label="Доля в самообсл.">{{ fmtPct(r.share_of_self_service) }}</td>
+                  <td class="sr-hint wide" data-label="Место">№&nbsp;{{ r.rank }} на самообслуживании, {{ r.overall_rank ? `№ ${r.overall_rank}` : "—" }} в общем рейтинге</td>
                 </tr>
               </tbody>
             </table>

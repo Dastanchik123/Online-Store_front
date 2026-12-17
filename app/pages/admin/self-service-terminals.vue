@@ -94,7 +94,7 @@ onMounted(fetchDevices);
 
 <template>
   <div class="p-4 animate-fade-in">
-    <div class="d-flex justify-content-between align-items-center mb-4">
+    <div class="d-flex flex-wrap gap-3 justify-content-between align-items-center mb-4">
       <div>
         <h1 class="h3 fw-bold mb-1">Кассы самообслуживания</h1>
         <p class="text-muted small">
@@ -112,7 +112,36 @@ onMounted(fetchDevices);
     </div>
 
     <div v-else class="card border-0 shadow-sm rounded-4 overflow-hidden">
-      <div class="table-responsive">
+      <!-- Телефон: карточка на кассу -->
+      <div class="d-md-none">
+        <div v-if="devices.length === 0" class="adm-empty">Касс пока нет</div>
+        <div v-else class="adm-mlist">
+          <div v-for="device in devices" :key="device.id" class="adm-mcard">
+            <div class="adm-mline">
+              <span class="adm-mtitle">
+                {{ device.terminal_id }}
+                <span v-if="device.label" class="fw-normal text-muted small">· {{ device.label }}</span>
+              </span>
+              <span class="badge" :class="statusOf(device).cls">{{ statusOf(device).text }}</span>
+            </div>
+            <div class="adm-msub">Активность: {{ formatDate(device.last_seen_at) }}</div>
+            <div v-if="activeCode?.deviceId === device.id" class="alert alert-info mb-0 py-2">
+              Код для ввода на кассе:
+              <span class="fs-4 fw-bold font-monospace d-block">{{ activeCode.code }}</span>
+              <small class="text-muted">Истекает: {{ formatDate(activeCode.expiresAt) }}</small>
+            </div>
+            <div class="adm-mbtns">
+              <button class="btn btn-outline-primary" @click="generateCode(device)">
+                {{ device.revoked_at ? "Привязать заново" : "Код пейринга" }}
+              </button>
+              <button class="btn btn-outline-danger" :disabled="!!device.revoked_at" @click="revoke(device)">
+                Отозвать
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="table-responsive d-none d-md-block">
         <table class="table table-hover align-middle mb-0">
           <thead class="bg-light">
             <tr>
