@@ -28,6 +28,7 @@ const goToPrintLabels = (product) => {
       sku: product.sku || "",
       price: Number(product.price || 0),
       sale_price: Number(product.sale_price || 0),
+      unit: product.unit || "",
       qty: 1,
     },
   ]);

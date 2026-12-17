@@ -112,9 +112,11 @@ const adaptProductForRichLabel = (
     price,
     oldPrice: weightKg ? 0 : hasSale ? regularPrice : 0,
     barcode: override.barcodeValue || product?.sku || "",
-    article: product?.sku || "",
+    // Артикул = ID товара (его вводят на кассе в поле «Артикул», F2); штрихкод — это sku
+    article: product?.id != null ? String(product.id) : "",
     unit: product?.unit || "",
-    unitPrice: weightKg ? unitPrice : 0,
+    // Цена за единицу печатается всегда (у штучного — за 1 шт, у весового — за кг)
+    unitPrice,
     weight: weightKg,
     country: "",
   };
@@ -136,7 +138,12 @@ const computeRichDiscount = (product: any): number | null => {
   return Math.round((1 - p / op) * 100);
 };
 
-const buildRichElementContentHTML = (el: RichLabelElement, product: any, settings: any): string => {
+const buildRichElementContentHTML = (
+  el: RichLabelElement,
+  product: any,
+  settings: any,
+  siblings: RichLabelElement[] = []
+): string => {
   const defaultCurrency = settings?.currency_symbol !== undefined ? settings.currency_symbol : "сом";
   switch (el.type) {
     case "product_name":
@@ -185,8 +192,15 @@ const buildRichElementContentHTML = (el: RichLabelElement, product: any, setting
     }
     case "unit": {
       const up = Number(product.unitPrice) || 0;
+      // Единица — из карточки товара; если её нет, не выдумываем «шт», печатаем только цену
       const u = product.unit || "";
-      return escapeHtml((el.props?.prefix || "") + (up ? formatRichNumber(up) + " " + defaultCurrency + " / " : "") + u);
+      // Валюта цены за единицу — та же, что на самом ценнике (у элемента «Цена» своя валюта)
+      const priceEl = siblings.find((e) => e.type === "price" && e.props?.currency !== undefined);
+      const unitCurrency =
+        el.props?.currency !== undefined ? el.props.currency : priceEl ? priceEl.props.currency : defaultCurrency;
+      return escapeHtml(
+        (el.props?.prefix || "") + (up ? formatRichNumber(up) + (unitCurrency ? " " + unitCurrency : "") + (u ? " / " : "") : "") + u
+      );
     }
     case "country":
       return escapeHtml((el.props?.prefix || "") + (product.country || ""));
@@ -317,7 +331,7 @@ const renderRichLabelBody = (template: RichLabelTemplate, product: any, settings
       }
     } else {
       const inner = document.createElement("div");
-      inner.innerHTML = buildRichElementContentHTML(el, product, settings);
+      inner.innerHTML = buildRichElementContentHTML(el, product, settings, template.elements || []);
       node.appendChild(inner);
     }
 

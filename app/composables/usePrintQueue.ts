@@ -4,6 +4,7 @@ export interface PrintQueueItem {
   sku: string;
   price: number;
   sale_price?: number;
+  unit?: string;
   qty: number;
 }
 

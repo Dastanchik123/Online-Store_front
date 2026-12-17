@@ -50,6 +50,7 @@ const toPrintItem = (item) => ({
   id: item.product_id,
   name: item.name,
   sku: item.sku || "",
+  unit: item.unit || "",
   price: Number(item.sale_price || 0),
   sale_price: 0,
   qty: item.quantity,

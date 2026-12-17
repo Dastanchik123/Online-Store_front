@@ -119,8 +119,10 @@ const print = async () => {
     await printLabelBatch(
       localItems.value.map((item) => ({
         product: {
+          id: item.id,
           name: item.name,
           sku: item.sku,
+          unit: item.unit || "",
           price: item.price,
           sale_price: item.sale_price || 0,
         },

@@ -115,6 +115,7 @@ const addProduct = (product) => {
     sku: product.sku || "",
     price: Number(product.price || 0),
     sale_price: Number(product.sale_price || 0),
+    unit: product.unit || "",
     qty: 1,
   });
 };
@@ -179,6 +180,7 @@ const refreshQueueProducts = async () => {
           sku: p.sku || "",
           price: Number(p.price || 0),
           sale_price: Number(p.sale_price || 0),
+          unit: p.unit || "",
         };
       });
     if (missing.length) {
@@ -237,8 +239,10 @@ const print = async () => {
     await printLabelBatch(
       queue.value.map((item) => ({
         product: {
+          id: item.id,
           name: item.name,
           sku: item.sku,
+          unit: item.unit || "",
           price: item.price,
           sale_price: item.sale_price || 0,
         },
