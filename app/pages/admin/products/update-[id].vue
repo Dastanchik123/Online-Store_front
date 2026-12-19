@@ -70,6 +70,57 @@ const selectedFile = ref(null);
 const imagePreview = ref(null);
 const gallery = ref([]);
 
+// «Удалить фон»: результат подставляется вместо фото в форме, на диск попадает
+// только по «Сохранить»; до тех пор оригинал можно вернуть кнопкой «Вернуть».
+const { removeBackground } = useRemoveBg();
+const mainPath = ref(null); // путь уже сохранённого основного фото
+const mainOriginal = ref(null); // что было до удаления фона
+const bgBusy = ref(false);
+
+const removeMainBg = async () => {
+  const src = selectedFile.value || mainPath.value;
+  if (!src || bgBusy.value) return;
+  bgBusy.value = true;
+  try {
+    const before = { file: selectedFile.value, preview: imagePreview.value };
+    const r = await removeBackground(src);
+    mainOriginal.value = mainOriginal.value || before;
+    selectedFile.value = r.file;
+    imagePreview.value = r.preview;
+  } catch (e) {
+    uiStore.error(e?.data?.message || "Не удалось удалить фон");
+  } finally {
+    bgBusy.value = false;
+  }
+};
+const restoreMain = () => {
+  if (!mainOriginal.value) return;
+  selectedFile.value = mainOriginal.value.file;
+  imagePreview.value = mainOriginal.value.preview;
+  mainOriginal.value = null;
+};
+const removeGalleryBg = async (item) => {
+  if (item.busy) return;
+  item.busy = true;
+  try {
+    const r = await removeBackground(item.type === "existing" ? item.path : item.file);
+    if (!item.original) item.original = { type: item.type, path: item.path, file: item.file, preview: item.preview };
+    item.type = "new";
+    item.path = undefined;
+    item.file = r.file;
+    item.preview = r.preview;
+  } catch (e) {
+    uiStore.error(e?.data?.message || "Не удалось удалить фон");
+  } finally {
+    item.busy = false;
+  }
+};
+const restoreGalleryBg = (item) => {
+  if (!item.original) return;
+  Object.assign(item, item.original);
+  item.original = null;
+};
+
 const attributeList = ref([]);
 
 const fetchCategories = async () => {
@@ -140,6 +191,7 @@ const handleFileUpload = (event) => {
   if (file) {
     selectedFile.value = file;
 
+    mainOriginal.value = null;
     const reader = new FileReader();
     reader.onload = (e) => {
       imagePreview.value = e.target.result;
@@ -626,6 +678,16 @@ onMounted(async () => {
                 @load="(e) => e.target.classList.add('is-loaded')"
                 @error="(e) => e.target.classList.add('is-loaded', 'is-broken')"
               />
+              <div class="mt-2 d-flex flex-wrap gap-2">
+                <button type="button" class="btn btn-outline-success btn-sm" :disabled="bgBusy" @click="removeMainBg">
+                  <span v-if="bgBusy" class="spinner-border spinner-border-sm me-1"></span>
+                  <i v-else class="bi bi-magic me-1"></i>{{ bgBusy ? "Удаляю фон…" : "Удалить фон" }}
+                </button>
+                <button v-if="mainOriginal" type="button" class="btn btn-outline-secondary btn-sm" :disabled="bgBusy" @click="restoreMain">
+                  <i class="bi bi-arrow-counterclockwise me-1"></i>Вернуть как было
+                </button>
+              </div>
+              <div v-if="mainOriginal" class="small text-muted mt-1">Фон удалён. Не забудьте нажать «Сохранить».</div>
             </div>
           </div>
 
@@ -688,6 +750,19 @@ onMounted(async () => {
                 <div class="w-100 mt-2 text-center text-muted small user-select-none">
                   <i class="bi bi-arrows-move me-1"></i> {{ index + 1 }}
                 </div>
+                <button
+                  v-if="!item.original"
+                  type="button"
+                  class="btn btn-outline-success btn-sm w-100 mt-1 py-0"
+                  :disabled="item.busy"
+                  @click.prevent="removeGalleryBg(item)"
+                >
+                  <span v-if="item.busy" class="spinner-border spinner-border-sm"></span>
+                  <template v-else><i class="bi bi-magic me-1"></i>Убрать фон</template>
+                </button>
+                <button v-else type="button" class="btn btn-outline-secondary btn-sm w-100 mt-1 py-0" @click.prevent="restoreGalleryBg(item)">
+                  <i class="bi bi-arrow-counterclockwise me-1"></i>Вернуть
+                </button>
               </div>
             </div>
           </div>

@@ -113,7 +113,8 @@ const handleFileUpload = (event) => {
   const file = event.target.files[0];
   if (file) {
     selectedFile.value = file;
-    
+    mainOriginal.value = null;
+
     const reader = new FileReader();
     reader.onload = (e) => {
       imagePreview.value = e.target.result;
@@ -153,6 +154,51 @@ const onDrop = (event, toIndex) => {
   if (fromIndex !== null && fromIndex !== toIndex) {
     const item = gallery.value.splice(fromIndex, 1)[0];
     gallery.value.splice(toIndex, 0, item);
+// «Удалить фон»: результат подставляется вместо фото в форме, «Вернуть» отменяет
+const { removeBackground } = useRemoveBg();
+const mainOriginal = ref(null);
+const bgBusy = ref(false);
+const removeMainBg = async () => {
+  if (!selectedFile.value || bgBusy.value) return;
+  bgBusy.value = true;
+  try {
+    const before = { file: selectedFile.value, preview: imagePreview.value };
+    const r = await removeBackground(selectedFile.value);
+    mainOriginal.value = mainOriginal.value || before;
+    selectedFile.value = r.file;
+    imagePreview.value = r.preview;
+  } catch (e) {
+    uiStore.error(e?.data?.message || "Не удалось удалить фон");
+  } finally {
+    bgBusy.value = false;
+  }
+};
+const restoreMain = () => {
+  if (!mainOriginal.value) return;
+  selectedFile.value = mainOriginal.value.file;
+  imagePreview.value = mainOriginal.value.preview;
+  mainOriginal.value = null;
+};
+const removeGalleryBg = async (item) => {
+  if (item.busy) return;
+  item.busy = true;
+  try {
+    const r = await removeBackground(item.file);
+    if (!item.original) item.original = { file: item.file, preview: item.preview };
+    item.file = r.file;
+    item.preview = r.preview;
+  } catch (e) {
+    uiStore.error(e?.data?.message || "Не удалось удалить фон");
+  } finally {
+    item.busy = false;
+  }
+};
+const restoreGalleryBg = (item) => {
+  if (!item.original) return;
+  Object.assign(item, item.original);
+  item.original = null;
+};
+
   }
   draggedGalleryIndex.value = null;
 };
@@ -556,6 +602,15 @@ onMounted(() => {
             
             <div v-if="gallery.length > 0" class="d-flex flex-wrap gap-2 mt-3">
               <div 
+              <div class="mt-2 d-flex flex-wrap gap-2">
+                <button type="button" class="btn btn-outline-success btn-sm" :disabled="bgBusy" @click="removeMainBg">
+                  <span v-if="bgBusy" class="spinner-border spinner-border-sm me-1"></span>
+                  <i v-else class="bi bi-magic me-1"></i>{{ bgBusy ? "Удаляю фон…" : "Удалить фон" }}
+                </button>
+                <button v-if="mainOriginal" type="button" class="btn btn-outline-secondary btn-sm" :disabled="bgBusy" @click="restoreMain">
+                  <i class="bi bi-arrow-counterclockwise me-1"></i>Вернуть как было
+                </button>
+              </div>
                 v-for="(item, index) in gallery" 
                 :key="item.preview + index"
                 class="position-relative border rounded p-1 bg-light d-flex flex-column align-items-center"
@@ -611,6 +666,19 @@ onMounted(() => {
               v-for="(attr, index) in attributeList"
               :key="index"
               class="input-group mb-2"
+                <button
+                  v-if="!item.original"
+                  type="button"
+                  class="btn btn-outline-success btn-sm w-100 mt-1 py-0"
+                  :disabled="item.busy"
+                  @click.prevent="removeGalleryBg(item)"
+                >
+                  <span v-if="item.busy" class="spinner-border spinner-border-sm"></span>
+                  <template v-else><i class="bi bi-magic me-1"></i>Убрать фон</template>
+                </button>
+                <button v-else type="button" class="btn btn-outline-secondary btn-sm w-100 mt-1 py-0" @click.prevent="restoreGalleryBg(item)">
+                  <i class="bi bi-arrow-counterclockwise me-1"></i>Вернуть
+                </button>
             >
               <input
                 v-model="attr.key"
